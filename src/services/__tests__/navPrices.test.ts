@@ -28,6 +28,7 @@ const fund = (over: Partial<Holding>): Holding => ({
   closed: 0,
   note: null,
   goalId: null,
+  goalShares: null,
   ...over,
 });
 

@@ -3,7 +3,7 @@ import type { HoldingSummary } from './investments';
 import type { Paise } from './money';
 import { growSavings, inflate, monthsUntil, requiredMonthly, roundUpRupee } from './planning';
 import { RETIREMENT_DEFAULTS, type RetirementInput } from './retirement';
-import type { Goal, GoalKind } from './types';
+import type { Goal, GoalKind, Holding } from './types';
 
 /** Goals (docs/PLANNING_PLAN.md): what is being saved for, how much of it is there, and what it takes to get there. */
 
@@ -61,28 +61,124 @@ export interface GoalWorth {
   incomplete: number;
 }
 
-/** What a set of holdings is worth towards a goal; separate from goalWorth so a form can value a draft. */
-export function holdingsWorth(linked: HoldingSummary[]): Pick<GoalWorth, 'fromHoldings' | 'holdings' | 'atCost' | 'incomplete'> {
+/** One investment's part in a goal: the whole holding's summary and the percent of it that counts. */
+export interface Counted {
+  summary: HoldingSummary;
+  percent: number;
+}
+
+/** What investments are worth towards a goal, each by the percent of it that counts; separate from goalWorth so a form can value a draft. */
+export function holdingsWorth(counted: Counted[]): Pick<GoalWorth, 'fromHoldings' | 'holdings' | 'atCost' | 'incomplete'> {
   let fromHoldings = 0;
   let atCost = 0;
   let incomplete = 0;
-  for (const s of linked) {
-    if (s.value !== null) fromHoldings += s.value;
-    else {
-      fromHoldings += s.invested;
-      atCost++;
-    }
+  for (const { summary: s, percent } of counted) {
+    const whole = s.value ?? s.invested;
+    fromHoldings += Math.round((whole * percent) / 100);
+    if (s.value === null) atCost++;
     if (!s.costComplete) incomplete++;
   }
-  return { fromHoldings, holdings: linked.length, atCost, incomplete };
+  return { fromHoldings, holdings: counted.length, atCost, incomplete };
 }
 
 /** Holdings that can count towards a goal: still held, not closed, not deleted. */
 export const countable = (s: HoldingSummary) => !s.soldOut && !s.holding.closed && !s.holding.deletedAt;
 
+/** The investments (and percents) counting towards a goal from a percent-per-holding map, as a form holds it before saving. */
+export function countedFrom(summaries: HoldingSummary[], shares: Record<string, number>): Counted[] {
+  return summaries.filter(countable).flatMap((summary) => {
+    const percent = shares[summary.holding.id] ?? 0;
+    return percent > 0 ? [{ summary, percent }] : [];
+  });
+}
+
+/** What a goal already has, as that map: holding id → percent, for the holdings still countable. */
+export function sharesFor(goalId: string, summaries: HoldingSummary[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const s of summaries) if (countable(s)) if (shareOf(s.holding, goalId) > 0) out[s.holding.id] = shareOf(s.holding, goalId);
+  return out;
+}
+
 export function goalWorth(goal: Pick<Goal, 'id' | 'savedSoFar'>, summaries: HoldingSummary[]): GoalWorth {
-  const h = holdingsWorth(summaries.filter((s) => s.holding.goalId === goal.id && countable(s)));
+  const counted = summaries.filter(countable).flatMap((summary) => {
+    const percent = shareOf(summary.holding, goal.id);
+    return percent > 0 ? [{ summary, percent }] : [];
+  });
+  const h = holdingsWorth(counted);
   return { typed: goal.savedSoFar, ...h, worth: goal.savedSoFar + h.fromHoldings };
+}
+
+// ── splitting a holding across goals ─────────────────────────────────────────
+
+/** goalId → the whole percent (1–100) of a holding that counts towards that goal. */
+export type Shares = Record<string, number>;
+
+/** Parse stored shares; null when it isn't a shares object at all. Bad entries are dropped. */
+function parseShares(json: string): Shares | null {
+  let v: unknown;
+  try {
+    v = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out: Shares = {};
+  for (const [g, p] of Object.entries(v)) if (g && Number.isInteger(p) && (p as number) >= 1 && (p as number) <= 100) out[g] = p as number;
+  return out;
+}
+
+/**
+ * How a holding is split across goals. `goalShares` when it has one; otherwise the whole holding
+ * counts towards `goalId` (rows from before shares existed); otherwise nothing. Two phones can each
+ * give a holding a share and together pass 100%: then every share is scaled down to fit, never counted twice.
+ */
+export function sharesOf(h: Pick<Holding, 'goalId' | 'goalShares'>): Shares {
+  const parsed = h.goalShares === null ? null : parseShares(h.goalShares);
+  if (!parsed) return h.goalId ? { [h.goalId]: 100 } : {};
+  const total = Object.values(parsed).reduce((a, p) => a + p, 0);
+  if (total <= 100) return parsed;
+  const scaled: Shares = {};
+  for (const [g, p] of Object.entries(parsed)) {
+    const v = Math.floor((p * 100) / total);
+    if (v > 0) scaled[g] = v;
+  }
+  return scaled;
+}
+
+export const shareOf = (h: Pick<Holding, 'goalId' | 'goalShares'>, goalId: string): number => sharesOf(h)[goalId] ?? 0;
+
+/**
+ * The holding fields that store these shares. `goalId` mirrors the case of one goal holding all of it,
+ * so a phone on the version before shares still sees that link. Keys are sorted so the same split is always
+ * the same text (otherwise two phones saving the same split would look like a conflict).
+ */
+export function withShares(shares: Shares): Pick<Holding, 'goalId' | 'goalShares'> {
+  const entries = Object.entries(shares)
+    .filter(([g, p]) => g && Number.isInteger(p) && p > 0)
+    .map(([g, p]): [string, number] => [g, Math.min(100, p)])
+    .sort(([a], [b]) => (a < b ? -1 : 1));
+  if (!entries.length) return { goalId: null, goalShares: null };
+  return { goalId: entries.length === 1 && entries[0][1] === 100 ? entries[0][0] : null, goalShares: JSON.stringify(Object.fromEntries(entries)) };
+}
+
+export const sameShares = (a: Shares, b: Shares): boolean => withShares(a).goalShares === withShares(b).goalShares;
+
+/**
+ * Give `goalId` `percent` of a holding. This goal wins: the other goals' shares shrink to fit what is left
+ * (all the way to nothing at 100%), in proportion. Goals that no longer exist are dropped.
+ */
+export function applyShare(current: Shares, goalId: string, percent: number, live: ReadonlySet<string>): Shares {
+  const mine = Math.min(100, Math.max(0, Math.round(percent)));
+  const others = Object.entries(current).filter(([g, p]) => g !== goalId && live.has(g) && p > 0);
+  const total = others.reduce((a, [, p]) => a + p, 0);
+  const room = 100 - mine;
+  const next: Shares = {};
+  for (const [g, p] of others) {
+    const v = total <= room ? p : Math.floor((p * room) / total);
+    if (v > 0) next[g] = v;
+  }
+  if (mine > 0) next[goalId] = mine;
+  return next;
 }
 
 // ── what it takes ───────────────────────────────────────────────────────────

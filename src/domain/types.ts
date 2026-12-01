@@ -312,8 +312,13 @@ export interface Holding extends BaseRow {
   maturityDate: YMD | null;
   closed: 0 | 1;
   note: string | null;
-  /** The goal this counts towards (domain/goals.ts); null = none. A holding counts towards at most one goal, whole. */
+  /**
+   * The goal this counts towards, when the whole holding does (domain/goals.ts). Kept in step with
+   * `goalShares` so a phone on the version before shares can still read it; read through sharesOf().
+   */
   goalId: string | null;
+  /** How the holding is split across goals: JSON `{"<goalId>": percent}`, whole percents adding to at most 100. Null = see goalId. */
+  goalShares: string | null;
 }
 
 /**
@@ -381,6 +386,8 @@ export interface Goal extends BaseRow {
   returnPostPa: number | null;
   /** Retirement: pension or rent expected each month, today's rupees. */
   pensionMonthly: Paise | null;
+  /** Day of the month (1–28) to be reminded to put money aside for it; null = no reminders. */
+  remindDay: number | null;
 }
 
 /** A phone in the household. Each phone publishes its own (id = its deviceId). */

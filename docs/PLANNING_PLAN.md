@@ -44,10 +44,13 @@ This adds three things, in the app's existing language (flat lists, no new tab, 
 8. **Not a new tab.** The tab bar is settled (`REDESIGN_SPEC.md` §1) and "Plan" already means dues and
    budgets. These live in the hub under *Money*, which is where investments and tax already are. The
    Insights tab is untouched.
-9. **A holding belongs to one goal, whole.** Real portfolios split one fund across goals, but percentage
-   allocation is a lot of UI and sync-conflict surface for a v1. Whole-holding assignment covers
-   "PPF + NPS = retirement, this SIP = school fees". The cost: a fund meant for two goals must be
-   recorded as two holdings. Revisit if people ask.
+9. **A holding can be split across goals, but one goal always wins on save.** Real portfolios split one
+   fund across goals, so it is whole percents per holding (`goalShares`). The first version made a
+   holding belong to one goal whole, because percentages are more UI and more room for two phones to
+   disagree. The disagreement is handled like this: the split lives on the holding's own row (so two phones
+   editing it are caught as an ordinary sync conflict), and if two phones together give out more than 100%
+   the shares are scaled down to fit when read, never counted twice. In the form, asking for more of a
+   holding than is free takes the difference from the other goals in proportion, and the row says so.
 10. **No guarantees, ever.** Every projection is labelled an estimate under the user's assumptions. The
     defaults are conservative and visible, not buried.
 
@@ -115,18 +118,24 @@ goals
   returnPostPa  REAL
   pensionMonthly INTEGER         -- today's rupees
 
-holdings.goalId TEXT             -- which goal this holding counts towards (null = none)
+  remindDay     INTEGER          -- 1-31: remind me on this day each month; null = off
+
+holdings.goalShares TEXT         -- JSON {"<goalId>": percent}, whole percents adding to at most 100
+holdings.goalId     TEXT         -- the goal that has all of it, kept for phones from before shares
 ```
 
-Why `holdings.goalId` and not a list on the goal: a holding can then be in exactly one goal *by
-construction*, two phones can't both claim it, and editing the link doesn't rewrite the goal row (fewer
-sync conflicts). Why retirement is a goal row and not its own table: it *is* a goal (target date,
-savings, projection) with extra inputs; one table is one sync path, one set of tests. Retirement columns
-are nullable like the bond columns on `holdings`.
+Why the split is on the holding and not a list on the goal: a holding's shares are one record, so two
+phones editing it are caught as a conflict by the same exact mechanism as any other edit, and editing a
+goal's investments doesn't rewrite the goal row. How a holding reads: `goalShares` if it has one, else the
+whole holding in `goalId` (rows from before shares need no migration), else nothing. `goalId` is written
+alongside only when one goal has all of it. Why retirement is a goal row and not its own table: it *is* a
+goal (target date, savings, projection) with extra inputs; one table is one sync path, one set of tests.
+Retirement columns are nullable like the bond columns on `holdings`.
 
-Migration v17 (append-only). Phones on older versions keep `goals` rows and `goalId` safely
-(`domain/sync/forward.ts`) and send them back after their own edits. The old cloud-sync test used
-`goals` as its example of a table from the future; it now uses another name.
+Migrations v17 (goals, `goalId`) and v18 (`goalShares`, `remindDay`), both append-only. Phones on older
+versions keep `goals` rows and the new columns safely (`domain/sync/forward.ts`) and send them back after
+their own edits. The old cloud-sync test used `goals` as its example of a table from the future; it now
+uses another name.
 
 ## 5. Safety-net check (Goals screen)
 
@@ -146,21 +155,35 @@ Retire, Stay safe) and a glossary. Each lesson: a one-line hook, a few short poi
 computed by the same functions the planner uses, and a test checks the wording against them, so a lesson
 can't quietly disagree with the app.
 
-## 7. Deliberately not built
+## 7. Reminders and the assistant
 
-- **Percent allocation of a holding across goals** (§1.9).
+**Reminders** are opt-in, one goal at a time (`remindDay`); a goal that didn't ask is never mentioned.
+Each month on the chosen day at 9 am: "Put aside ₹X for <goal>" (the planned saving, else what it needs),
+"Top up <fund>" for a goal with no date, "Check on <goal>" once the date has passed. A goal that needs
+nothing (funded, reached, or a retirement plan that is on track with nothing planned) gets none, because
+a reminder to do nothing is noise. A dated goal that is short also gets a heads-up 3 months and 1 month
+before its date. A retirement reminder says so when the plan is over a year old.
+They go through the same cancel-and-rebuild as the dues (`services/notifications.ts`), on their own
+Android channel so they can be muted separately from payment alerts, without Pay now / Mark paid
+buttons, and carrying only where to go.
+
+**Assistant tools:** `retirement` (with `retire_age` for "what if I retire at 55?", worked out in code),
+`goals` and `safety_net` (`domain/assistant/planningTools.ts`). Same rules as the other tools: read-only,
+every figure pre-formatted, a grounding check on the reply. A what-if age that isn't a number is ignored
+rather than guessed.
+
+## 8. Deliberately not built
+
 - **Monte-Carlo / market-crash simulation.** Honest, but it needs return distributions we'd have to
   invent. The three scenarios and the lesson on volatility say the same thing more plainly.
 - **Medical-inflation as a separate line.** Real (it runs well above general inflation) but it would add
   a fourth guess to a model already resting on three. The retirement note and the health lesson say so,
   and spending needed is editable.
 - **Tax on withdrawals.** Depends on the instrument and changes; the Tax screen owns tax.
-- **Notifications** ("you're behind on your goal"). Another nag; the Goals screen shows it.
 - **Quizzes, streaks, badges.** See §1.7.
-- **Assistant tools** for goals. The assistant must only repeat numbers our code produced
-  (`grounding.ts`); adding tools means designing that surface carefully, so it is a separate piece of work.
+- **Reminders on by default**, or app-wide ones about goals. Each goal opts in.
 
-## 8. Build status
+## 9. Build status
 
 Built on branch `ccr-b70173ac-1axxgr`.
 
@@ -171,15 +194,25 @@ Built on branch `ccr-b70173ac-1axxgr`.
 | Goals, kinds, status | `domain/goals.ts`, `data/goals.ts`, `ui/forms/GoalForm.tsx`, `app/goals/*` |
 | Safety-net check | `domain/checkup.ts`, shown on `app/goals/index.tsx` |
 | Lessons and glossary | `domain/lessons.ts`, `app/learn/*`, `ui/hooks/useLearnContext.ts` |
-| Table, column, migration v17 | `domain/types.ts`, `db/schema.ts`, `db/store.ts` |
+| Splitting a holding | `domain/goals.ts` (`sharesOf`, `applyShare`), `data/goals.ts`, `ui/components/HoldingLinks.tsx`, `ui/hooks/useShares.ts` |
+| Reminders | `domain/goalReminders.ts`, `services/notifications.ts` |
+| Assistant tools | `domain/assistant/planningTools.ts`, `services/assistant.ts` |
+| Tables, columns, migrations v17 and v18 | `domain/types.ts`, `db/schema.ts`, `db/store.ts` |
 
-**How it was checked.** Typecheck and lint are clean; the suite went from 382 to 501 tests. The maths is
-tested against hand-worked values and brute-force sums (not by calling the formula under test), the
-migration was run on a real SQLite engine both as a fresh install and as an upgrade of a database that
-already held a holding, and a throwaway render test drove each new screen with realistic data (typing into
-fields, tapping chips, saving) and compared the figures on screen with an independent hand estimate.
-**Not checked:** how the screens look and feel on a phone (layout, keyboard, scrolling), real SQLite writes
-through `expo-sqlite`, and sync of the new table between two phones. Do those on a device before release.
+**How it was checked.** Typecheck and lint are clean. The maths is tested against hand-worked values and
+brute-force sums (not by calling the formula under test). The migrations were run on a real SQLite engine
+as a fresh install and as an upgrade of a database that already held a holding. Throwaway render tests
+drove each screen with realistic data (typing, tapping chips and switches, saving) and compared the
+figures on screen with an independent hand estimate. The rules that are easy to get quietly wrong
+(shares shrinking to fit, no reminder for a goal that needs nothing, ignoring a junk what-if age) were
+checked by breaking the code on purpose and confirming a test fails.
+
+**Not checked:** how the screens look and feel on a phone (layout, keyboard, scrolling); real SQLite writes
+through `expo-sqlite`; sync of the new table and the new columns between two phones; **that a goal
+reminder is actually delivered by Android at 9 am** (only the schedule that is handed to
+`expo-notifications` is tested); and **the assistant with the real model**: the tools are tested, but
+whether Gemma picks the `retirement` tool for "how much do I need to retire?" and phrases the answer well
+needs trying on a phone. Do these on a device before release.
 
 **Changed outside the new code, on purpose:**
 
@@ -187,11 +220,15 @@ through `expo-sqlite`, and sync of the new table between two phones. Do those on
   the new checks and "Am I in good shape?" can't drift apart. Behaviour is unchanged (its tests pass).
 - `services/__tests__/cloudSync.test.ts`: used `goals` as its example of a table from a newer app; that
   name is now real, so it uses `collectibles`.
-- Test fixtures for holdings gained `goalId: null`.
+- Test fixtures for holdings gained `goalId: null` and `goalShares: null`.
+- The assistant's "I can only answer from…" fallback and its suggested questions now mention goals and retirement.
 
 **Known limits.**
 
-- A holding counts towards one goal, whole (§1.9).
+- A goal deleted and then restored (Undo, within seconds) can find its share of a holding gone if another
+  goal was saved in between: shares of deleted goals are let go when a holding's split is next written.
+- Reminders are rebuilt from current data whenever it changes (like the dues), so a goal edited on another
+  phone reschedules here after it syncs, not before.
 - A holding with no price set counts at what was paid, so unpriced PPF/EPF/NPS understate (interest not
   included). The screens say so; keep the price or balance current for a truer figure.
 - The first-year spending prefill is only as good as the entries: a month with missing entries lowers it.

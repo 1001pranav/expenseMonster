@@ -4,6 +4,7 @@ import { AppState, Platform } from 'react-native';
 import { answer, type Answer, type ChatMessage, type Generate } from '@/domain/assistant/answer';
 import { financeTools, type FinanceSnapshot } from '@/domain/assistant/tools';
 import { todayYMD } from '@/domain/dates';
+import { summarizeHoldings } from '@/domain/investments';
 import { getState, paydayOf } from '@/db/store';
 import { logFailure } from './diagnostics';
 
@@ -108,6 +109,9 @@ function snapshot(): FinanceSnapshot {
     categories: t.categories,
     budgets: t.budgets,
     payday: paydayOf(getState().settings),
+    goals: t.goals,
+    summaries: summarizeHoldings(t.holdings, t.trades, t.transactions),
+    members: t.members,
   };
 }
 

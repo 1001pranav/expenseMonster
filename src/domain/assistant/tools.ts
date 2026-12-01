@@ -6,8 +6,10 @@ import { computeDues, loanEmisPaid, type DuesInput } from '../dues';
 import { loanProgress, scheduleFor } from '../emi';
 import { financialHealth } from '../health';
 import { formatINR, type Paise } from '../money';
+import type { HoldingSummary } from '../investments';
+import { planningTools } from './planningTools';
 import { comparableChange, isLive, monthTotals } from '../transactions';
-import type { Budget, Category } from '../types';
+import type { Budget, Category, Goal, Member } from '../types';
 
 /**
  * Read-only tools the on-device assistant may call. Every figure is computed here by the same
@@ -23,6 +25,10 @@ export interface FinanceSnapshot extends DuesInput {
   budgets: Budget[];
   /** Budget period start day (1 = calendar months), so answers match Home and Budgets. */
   payday?: number;
+  /** For the retirement, goals and safety-net tools. Without them those tools say there is nothing yet. */
+  goals?: Goal[];
+  summaries?: HoldingSummary[];
+  members?: Pick<Member, 'id' | 'name'>[];
 }
 
 export interface FinanceTool {
@@ -244,5 +250,7 @@ export function financeTools(snap: FinanceSnapshot, today: YMD): Record<string, 
         })),
       }),
     },
+
+    ...planningTools(snap, today),
   };
 }

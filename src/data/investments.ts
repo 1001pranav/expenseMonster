@@ -59,7 +59,7 @@ export interface InvestmentInput {
 export async function saveInvestment(input: InvestmentInput, opts: { tradeId?: string; fromTxnId?: string } = {}): Promise<Trade> {
   const holding: Holding =
     'assetClass' in input.holding
-      ? await insert('holdings', { faceValue: null, couponRate: null, maturityDate: null, ...input.holding, priceNow: null, priceAsOf: null, priceSource: null, closed: 0, note: null, goalId: null, scope: input.scope })
+      ? await insert('holdings', { faceValue: null, couponRate: null, maturityDate: null, ...input.holding, priceNow: null, priceAsOf: null, priceSource: null, closed: 0, note: null, goalId: null, goalShares: null, scope: input.scope })
       : findById('holdings', input.holding.id)!;
   if (!holding) throw new Error('That holding no longer exists');
   const existing = opts.tradeId ? findById('trades', opts.tradeId) : undefined;

@@ -46,7 +46,7 @@ export function factLines(result: unknown, max = 8): string[] {
 
 function fallbackFrom(runs: ToolRun[]): string {
   const facts = runs.flatMap((r) => factLines(r.result));
-  if (!facts.length) return 'I can only answer from the data in this app. Try asking about spending, categories, budgets, dues, loans or cards.';
+  if (!facts.length) return 'I can only answer from the data in this app. Try asking about spending, categories, budgets, dues, loans, cards, goals or retirement.';
   return ['I couldn’t phrase that reliably. Here is what I found:', ...facts.map((f) => `• ${f}`)].join('\n');
 }
 

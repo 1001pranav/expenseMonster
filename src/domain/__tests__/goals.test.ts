@@ -1,8 +1,9 @@
 import glyphs from '@expo/vector-icons/build/vendor/react-native-vector-icons/glyphmaps/Ionicons.json';
-import { ADDABLE_KINDS, GOAL_KINDS, GOAL_STATUS, ageOf, birthYearFor, goalMeta, describeGoal, goalWorth, planGoal, retirementInputOf, suggestedReturn } from '../goals';
+import { ADDABLE_KINDS, GOAL_KINDS, GOAL_STATUS, ageOf, applyShare, birthYearFor, countedFrom, sharesFor, goalMeta, describeGoal, goalWorth, sameShares, shareOf, sharesOf, withShares, planGoal, retirementInputOf, suggestedReturn } from '../goals';
 import { growSavings } from '../planning';
 import { RETIREMENT_DEFAULTS, planRetirement } from '../retirement';
 import type { Goal } from '../types';
+import type { Shares } from '../goals';
 import { goal, goalSummary as summary } from './fixtures';
 
 const TODAY = '2026-12-01';
@@ -71,6 +72,161 @@ describe('goalWorth', () => {
     const w = goalWorth(goal(), [summary({}, { soldOut: true }), summary({ closed: 1 }), summary({ deletedAt: '2026-01-01T00:00:00.000Z' })]);
     expect(w.worth).toBe(0);
     expect(w.holdings).toBe(0);
+  });
+});
+
+describe('sharesOf', () => {
+  const h = (goalId: string | null, goalShares: string | null) => ({ goalId, goalShares });
+
+  it('is nothing for a holding with no goal', () => {
+    expect(sharesOf(h(null, null))).toEqual({});
+  });
+
+  it('reads a holding from before shares as wholly in its goal', () => {
+    expect(sharesOf(h('g1', null))).toEqual({ g1: 100 });
+    expect(shareOf(h('g1', null), 'g1')).toBe(100);
+    expect(shareOf(h('g1', null), 'g2')).toBe(0);
+  });
+
+  it('reads a split', () => {
+    expect(sharesOf(h(null, '{"g1":60,"g2":40}'))).toEqual({ g1: 60, g2: 40 });
+  });
+
+  it('prefers the split over goalId, including a split that is explicitly empty', () => {
+    expect(sharesOf(h('g1', '{"g2":100}'))).toEqual({ g2: 100 });
+    expect(sharesOf(h('g1', '{}'))).toEqual({});
+  });
+
+  it('falls back to goalId when the stored text is not a split', () => {
+    for (const bad of ['{not json', '[1,2]', '"x"', 'null', '42']) expect(sharesOf(h('g1', bad))).toEqual({ g1: 100 });
+  });
+
+  it('drops entries that are not whole percents from 1 to 100', () => {
+    expect(sharesOf(h(null, '{"a":0,"b":101,"c":33.5,"d":"50","e":-5,"f":25}'))).toEqual({ f: 25 });
+  });
+
+  it('scales a split down when two phones together gave out more than 100%', () => {
+    // 70 + 60 = 130: 7000/130 = 53.8 and 6000/130 = 46.2, each rounded down. Never more than 100 in all.
+    expect(sharesOf(h(null, '{"a":70,"b":60}'))).toEqual({ a: 53, b: 46 });
+    expect(sharesOf(h(null, '{"a":100,"b":100}'))).toEqual({ a: 50, b: 50 });
+    const total = Object.values(sharesOf(h(null, '{"a":99,"b":98,"c":97,"d":96}'))).reduce((x, y) => x + y, 0);
+    expect(total).toBeLessThanOrEqual(100);
+  });
+});
+
+describe('withShares', () => {
+  it('stores nothing for no goals', () => {
+    expect(withShares({})).toEqual({ goalId: null, goalShares: null });
+    expect(withShares({ a: 0 })).toEqual({ goalId: null, goalShares: null });
+  });
+
+  it('mirrors a whole holding in one goal into goalId, for a phone from before shares', () => {
+    expect(withShares({ g1: 100 })).toEqual({ goalId: 'g1', goalShares: '{"g1":100}' });
+  });
+
+  it('leaves goalId empty for a split, or for part of a holding', () => {
+    expect(withShares({ g1: 60, g2: 40 }).goalId).toBeNull();
+    expect(withShares({ g1: 50 })).toEqual({ goalId: null, goalShares: '{"g1":50}' });
+  });
+
+  it('writes the same text for the same split, whatever order it was built in', () => {
+    expect(withShares({ b: 40, a: 60 }).goalShares).toBe('{"a":60,"b":40}');
+    expect(sameShares({ b: 40, a: 60 }, { a: 60, b: 40 })).toBe(true);
+    expect(sameShares({ a: 60 }, { a: 61 })).toBe(false);
+    expect(sameShares({}, {})).toBe(true);
+  });
+
+  it('round-trips through sharesOf', () => {
+    const cases: Shares[] = [{}, { a: 100 }, { a: 30, b: 70 }, { a: 5, b: 5, c: 90 }];
+    for (const shares of cases) expect(sharesOf(withShares(shares))).toEqual(shares);
+  });
+});
+
+describe('applyShare', () => {
+  const live = new Set(['a', 'b', 'c']);
+
+  it('adds a goal into what is free', () => {
+    expect(applyShare({ a: 60 }, 'b', 40, live)).toEqual({ a: 60, b: 40 });
+  });
+
+  it('takes the difference from the others, in proportion, when it asks for more than is free', () => {
+    expect(applyShare({ a: 60 }, 'b', 70, live)).toEqual({ a: 30, b: 70 });
+    // 50 left for two goals holding 60 and 40: 60 × 50/100 = 30, 40 × 50/100 = 20.
+    expect(applyShare({ a: 60, c: 40 }, 'b', 50, live)).toEqual({ a: 30, c: 20, b: 50 });
+  });
+
+  it('takes the whole holding at 100%, leaving the others nothing', () => {
+    expect(applyShare({ a: 60, c: 40 }, 'b', 100, live)).toEqual({ b: 100 });
+  });
+
+  it('lets a goal give its share back, without touching the others', () => {
+    expect(applyShare({ a: 60, b: 40 }, 'b', 0, live)).toEqual({ a: 60 });
+    expect(applyShare({ b: 100 }, 'b', 0, live)).toEqual({});
+  });
+
+  it('changes this goal’s share without disturbing the others when there is room', () => {
+    expect(applyShare({ a: 30, b: 40 }, 'b', 60, live)).toEqual({ a: 30, b: 60 });
+  });
+
+  it('drops goals that no longer exist, so a deleted goal can’t hold a share', () => {
+    expect(applyShare({ x: 50 }, 'a', 30, live)).toEqual({ a: 30 });
+  });
+
+  it('clamps and rounds what it is given', () => {
+    expect(applyShare({}, 'a', 150, live)).toEqual({ a: 100 });
+    expect(applyShare({}, 'a', -5, live)).toEqual({});
+    expect(applyShare({}, 'a', 33.4, live)).toEqual({ a: 33 });
+  });
+
+  it('never gives out more than 100%, whatever it starts from', () => {
+    for (let mine = 0; mine <= 100; mine += 7) {
+      const next = applyShare({ a: 70, c: 30 }, 'b', mine, live);
+      expect(Object.values(next).reduce((x, y) => x + y, 0)).toBeLessThanOrEqual(100);
+      expect(next.b ?? 0).toBe(mine);
+    }
+  });
+});
+
+describe('a holding split across goals', () => {
+  it('counts each goal’s part, and the parts add up to the holding', () => {
+    const split = summary({ goalId: null, goalShares: '{"g1":60,"g2":40}' });
+    const a = goalWorth({ id: 'g1', savedSoFar: 0 }, [split]);
+    const b = goalWorth({ id: 'g2', savedSoFar: 0 }, [split]);
+    // ₹1,20,000 in all: ₹72,000 and ₹48,000.
+    expect(a.fromHoldings).toBe(72_000_00);
+    expect(b.fromHoldings).toBe(48_000_00);
+    expect(a.fromHoldings + b.fromHoldings).toBe(1_20_000_00);
+    expect(goalWorth({ id: 'g3', savedSoFar: 0 }, [split]).holdings).toBe(0);
+  });
+
+  it('counts an unpriced holding at cost, by the same percent, and says so', () => {
+    const split = summary({ goalId: null, goalShares: '{"g1":25}' }, { value: null });
+    const w = goalWorth({ id: 'g1', savedSoFar: 10_000_00 }, [split]);
+    expect(w.fromHoldings).toBe(25_000_00);
+    expect(w.worth).toBe(35_000_00);
+    expect(w.atCost).toBe(1);
+  });
+
+  it('still reads a holding wholly in one goal from before shares', () => {
+    expect(goalWorth({ id: 'g1', savedSoFar: 0 }, [summary({ goalShares: null })]).fromHoldings).toBe(1_20_000_00);
+  });
+});
+
+describe('what a goal’s investments are, as a form holds them', () => {
+  const whole = summary({ id: 'h-whole', goalId: 'g1' });
+  const split = summary({ id: 'h-split', goalId: null, goalShares: '{"g1":30,"g2":70}' });
+  const elsewhere = summary({ id: 'h-else', goalId: 'g2' });
+  const sold = summary({ id: 'h-sold', goalId: 'g1' }, { soldOut: true });
+
+  it('lists the holdings counting towards a goal, with their percent, leaving out sold ones', () => {
+    expect(sharesFor('g1', [whole, split, elsewhere, sold])).toEqual({ 'h-whole': 100, 'h-split': 30 });
+    expect(sharesFor('g2', [whole, split, elsewhere, sold])).toEqual({ 'h-split': 70, 'h-else': 100 });
+    expect(sharesFor('g9', [whole, split])).toEqual({});
+  });
+
+  it('values a draft from the percents chosen, ignoring zeros and sold holdings', () => {
+    const counted = countedFrom([whole, split, elsewhere, sold], { 'h-whole': 50, 'h-split': 0, 'h-sold': 100 });
+    expect(counted.map((c) => [c.summary.holding.id, c.percent])).toEqual([['h-whole', 50]]);
   });
 });
 

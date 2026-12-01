@@ -38,6 +38,7 @@ const holding = (over: Partial<Holding>): Holding => ({
   closed: 0,
   note: null,
   goalId: null,
+  goalShares: null,
   ...over,
 });
 const trade = (over: Partial<Trade>): Trade => ({

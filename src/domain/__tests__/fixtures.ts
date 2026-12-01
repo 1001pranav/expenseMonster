@@ -130,6 +130,7 @@ export const goal = (over: Partial<Goal> = {}): Goal => ({
   monthlyNeed: null,
   returnPostPa: null,
   pensionMonthly: null,
+  remindDay: null,
   ...over,
 });
 
@@ -153,6 +154,7 @@ export const goalHolding = (over: Partial<Holding> = {}): Holding => ({
   closed: 0,
   note: null,
   goalId: 'g1',
+  goalShares: null,
   ...over,
 });
 

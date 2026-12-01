@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { averageMonthlySpend } from '@/domain/checkup';
-import { ageOf, birthYearFor, countable, holdingsWorth } from '@/domain/goals';
+import { ageOf, birthYearFor, countedFrom, holdingsWorth } from '@/domain/goals';
 import type { Paise } from '@/domain/money';
 import { parsePercent, parseWhole } from '@/domain/planning';
 import { lessonHref } from '@/domain/lessons';
@@ -10,11 +10,13 @@ import { RETIREMENT_DEFAULTS, checkRetirement, planRetirement, retirementByAge, 
 import type { Scope } from '@/domain/types';
 import { remove, restore } from '@/db/repo';
 import { saveGoal } from '@/data/goals';
-import { useHoldingSummaries, useMembers, useSelfId, useTable, useToday } from '@/data/hooks';
+import { useHoldingSummaries, useMembers, usePayday, useSelfId, useTable, useToday } from '@/data/hooks';
+import { askForReminders } from '@/services/notifications';
 import { Button, Card, Chip, Divider, EmptyState, Money, Pill, Row, Section, Txt, useMoneyText } from '@/ui/components/core';
 import { toast } from '@/ui/components/feedback';
-import { AmountField, ChipSelect, SwitchRow, TextField } from '@/ui/components/forms';
+import { AmountField, ChipSelect, DayOfMonthField, SwitchRow, TextField } from '@/ui/components/forms';
 import { HoldingLinks } from '@/ui/components/HoldingLinks';
+import { useShares } from '@/ui/hooks/useShares';
 import { Screen } from '@/ui/components/Screen';
 import { fonts, space } from '@/ui/theme';
 
@@ -33,6 +35,7 @@ export default function Retirement() {
   const members = useMembers();
   const selfId = useSelfId();
   const summaries = useHoldingSummaries();
+  const payday = usePayday();
 
   const plans = goals.filter((g) => g.kind === 'retirement');
   // The plan asked for, else this person's own, else the household's; "new" starts a blank one.
@@ -50,9 +53,10 @@ export default function Retirement() {
   const [inflText, setInflText] = useState(existing?.inflationPa != null ? String(existing.inflationPa) : '');
   const [preText, setPreText] = useState(existing?.returnPa != null ? String(existing.returnPa) : '');
   const [postText, setPostText] = useState(existing?.returnPostPa != null ? String(existing.returnPostPa) : '');
-  const [linked, setLinked] = useState<string[]>(() => (existing ? summaries.filter((s) => s.holding.goalId === existing.id).map((s) => s.holding.id) : []));
+  const [shares, setShare] = useShares(existing?.id, summaries);
   const [memberId, setMemberId] = useState<string | null>(existing ? existing.memberId : selfId || null);
   const [scope, setScope] = useState<Scope>(existing?.scope ?? 'household');
+  const [remind, setRemind] = useState<number | null>(existing?.remindDay ?? null);
   // A bumped key re-creates an AmountField, which otherwise only reads its value once.
   const [bump, setBump] = useState(0);
 
@@ -65,7 +69,7 @@ export default function Retirement() {
   const step = parsePercent(stepText, 30);
   const ratesOk = infl !== undefined && pre !== undefined && post !== undefined && step !== undefined;
 
-  const worth = (typed ?? 0) + holdingsWorth(summaries.filter((s) => linked.includes(s.holding.id) && countable(s))).fromHoldings;
+  const worth = (typed ?? 0) + holdingsWorth(countedFrom(summaries, shares)).fromHoldings;
   const input: RetirementInput | null =
     age && retire && planTo && need
       ? {
@@ -121,16 +125,17 @@ export default function Retirement() {
         monthlyNeed: need,
         returnPostPa: post ?? null,
         pensionMonthly: pension,
+        remindDay: remind,
         scope,
       },
-      linked,
+      shares,
       existing?.id,
     );
     toast('Retirement plan saved', { tone: 'success' });
+    if (remind !== null) askForReminders();
     router.back();
   };
 
-  const toggle = (holdingId: string) => setLinked((l) => (l.includes(holdingId) ? l.filter((x) => x !== holdingId) : [...l, holdingId]));
   const ageError = (v: number | null | undefined) => (v === undefined ? 'Check' : null);
   const compact = { compact: true } as const;
   const whole = { decimals: 'never' } as const;
@@ -275,7 +280,7 @@ export default function Retirement() {
 
       <Section title="What you have for it">
         <AmountField key={`typed-${bump}`} label="Saved, not in your investments" hint="EPF, anything else" value={typed} onChange={setTyped} />
-        <HoldingLinks goalId={existing?.id ?? null} goals={goals} summaries={summaries} selected={linked} onToggle={toggle} />
+        <HoldingLinks goalId={existing?.id ?? null} goals={goals} summaries={summaries} shares={shares} onChange={setShare} />
         <Txt variant="small" tone="muted">
           Count what you’d really draw on. Gold jewellery you’ll keep wearing is better left out. A holding with no price set is counted at what you paid.
         </Txt>
@@ -360,6 +365,8 @@ export default function Retirement() {
         </Section>
       ) : null}
 
+      <SwitchRow icon="notifications-outline" label="Remind me each month" description="A notification to put money aside, only while it needs it" value={remind !== null} onChange={(on) => setRemind(on ? payday : null)} />
+      {remind !== null ? <DayOfMonthField label="On the" value={remind} onChange={setRemind} /> : null}
       <SwitchRow icon="lock-closed-outline" label="Keep private" value={scope === 'personal'} onChange={(v) => setScope(v ? 'personal' : 'household')} />
 
       <Card tone="alt" style={{ gap: 6 }}>

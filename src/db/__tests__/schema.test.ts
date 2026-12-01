@@ -32,6 +32,17 @@ describe('schema migrations', () => {
     expect(columnsOf('holdings')).toContain('goalId');
   });
 
+  it('adds shares and reminders in v18, as columns added to tables that already exist', () => {
+    expect(MIGRATIONS[16]).not.toContain('goalShares');
+    expect(MIGRATIONS[16]).not.toContain('remindDay');
+    expect(MIGRATIONS[17]).toContain('ALTER TABLE "holdings" ADD COLUMN "goalShares" TEXT;');
+    expect(MIGRATIONS[17]).toContain('ALTER TABLE "goals" ADD COLUMN "remindDay" INTEGER;');
+    expect(columnsOf('holdings')).toContain('goalShares');
+    expect(columnsOf('goals')).toContain('remindDay');
+    // The goals table v17 creates has no remindDay: v18 adds it, on fresh installs too.
+    expect(MIGRATIONS[16].split('\n').find((l) => l.startsWith('CREATE TABLE IF NOT EXISTS "goals"'))).not.toContain('remindDay');
+  });
+
   it('gives a goal from an older phone its defaults', () => {
     expect(defaultOf('goals', 'savedSoFar')).toBe(0);
     expect(defaultOf('goals', 'closed')).toBe(0);
@@ -39,7 +50,7 @@ describe('schema migrations', () => {
   });
 
   it('only ever appends migrations', () => {
-    expect(MIGRATIONS).toHaveLength(17);
+    expect(MIGRATIONS).toHaveLength(18);
   });
 });
 

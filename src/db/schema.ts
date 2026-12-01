@@ -156,8 +156,9 @@ export const TABLES: Record<TableName, Record<string, string>> = {
     monthlyNeed: I,
     returnPostPa: R,
     pensionMonthly: I,
+    remindDay: I,
   },
-  holdings: { assetClass: TN, form: T, fundType: T, name: TN, symbol: T, unit: TN, purity: T, memberId: T, priceNow: I, priceAsOf: T, priceSource: T, faceValue: I, couponRate: R, maturityDate: T, closed: IN0, note: T, goalId: T },
+  holdings: { assetClass: TN, form: T, fundType: T, name: TN, symbol: T, unit: TN, purity: T, memberId: T, priceNow: I, priceAsOf: T, priceSource: T, faceValue: I, couponRate: R, maturityDate: T, closed: IN0, note: T, goalId: T, goalShares: T },
   trades: { holdingId: TN, side: TN, tradeDate: TN, amount: IN0, amountUnknown: IN0, quantity: I, unitPrice: I, charges: IN0, taxes: IN0, refRate: I, refSource: T, txnId: T },
 };
 
@@ -167,11 +168,12 @@ const CREATED_IN: Partial<Record<TableName, number>> = { sms_formats: 2, devices
 const ADDED_IN: Partial<Record<TableName, Record<string, number>>> = {
   devices: { publicKey: 6 },
   household: { keyId: 6, removed: 6 },
-  holdings: { fundType: 8, priceSource: 9, faceValue: 10, couponRate: 10, maturityDate: 10, goalId: 17 },
+  holdings: { fundType: 8, priceSource: 9, faceValue: 10, couponRate: 10, maturityDate: 10, goalId: 17, goalShares: 18 },
   trades: { amountUnknown: 11 },
   loans: { cardId: 12, sourceTxnId: 12, processingFee: 12 },
   rules: { field: 13, source: 13, method: 13, cardId: 13, accountId: 13, rename: 13, learned: 13 },
   categories: { hidden: 16 },
+  goals: { remindDay: 18 },
 };
 const EXTRA_ADDED_IN = 4;
 const tablesAt = (version: number) => (Object.keys(TABLES) as TableName[]).filter((t) => (CREATED_IN[t] ?? 1) <= version);
@@ -279,4 +281,7 @@ export const MIGRATIONS: string[] = [
   // v17: goals and retirement (domain/goals.ts, domain/retirement.ts), and which goal a holding counts towards.
   // Existing holdings get NULL (no goal). Older app versions keep goals and goalId safely (domain/sync/forward.ts).
   [createTable('goals', 17), 'ALTER TABLE "holdings" ADD COLUMN "goalId" TEXT;'].join('\n'),
+  // v18: a holding can be split across goals (goalShares, JSON; old rows read through goalId, so there is
+  // nothing to backfill), and a goal can ask for a monthly reminder (remindDay; NULL = off).
+  ['ALTER TABLE "holdings" ADD COLUMN "goalShares" TEXT;', 'ALTER TABLE "goals" ADD COLUMN "remindDay" INTEGER;'].join('\n'),
 ];

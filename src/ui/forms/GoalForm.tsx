@@ -4,17 +4,19 @@ import { View } from 'react-native';
 import { averageMonthlySpend } from '@/domain/checkup';
 import { addMonths, type YMD } from '@/domain/dates';
 import { lessonHref } from '@/domain/lessons';
-import { ADDABLE_KINDS, GOAL_KINDS, GOAL_STATUS, countable, describeGoal, goalMeta, holdingsWorth, planGoal, suggestedReturn, type GoalInputs } from '@/domain/goals';
+import { ADDABLE_KINDS, GOAL_KINDS, GOAL_STATUS, countedFrom, describeGoal, goalMeta, holdingsWorth, planGoal, suggestedReturn, type GoalInputs } from '@/domain/goals';
 import type { Paise } from '@/domain/money';
 import { monthsUntil, parsePercent } from '@/domain/planning';
 import type { GoalKind, Scope } from '@/domain/types';
 import { remove, restore } from '@/db/repo';
 import { saveGoal } from '@/data/goals';
-import { useHoldingSummaries, useMembers, useSelfId, useTable, useToday } from '@/data/hooks';
+import { useHoldingSummaries, useMembers, usePayday, useSelfId, useTable, useToday } from '@/data/hooks';
+import { askForReminders } from '@/services/notifications';
 import { Button, Card, Chip, EmptyState, Pill, Row, Section, Txt, useMoneyText, type IconName } from '../components/core';
 import { toast } from '../components/feedback';
-import { AmountField, ChipSelect, DateField, SwitchRow, TextField } from '../components/forms';
+import { AmountField, ChipSelect, DateField, DayOfMonthField, SwitchRow, TextField } from '../components/forms';
 import { HoldingLinks } from '../components/HoldingLinks';
+import { useShares } from '../hooks/useShares';
 import { Screen } from '../components/Screen';
 import { space } from '../theme';
 
@@ -32,6 +34,7 @@ export function GoalForm({ id, kind: startKind }: { id?: string; kind?: GoalKind
   const members = useMembers();
   const selfId = useSelfId();
   const summaries = useHoldingSummaries();
+  const payday = usePayday();
   const existing = goals.find((g) => g.id === id);
 
   const [kind, setKind] = useState<GoalKind>(existing?.kind ?? startKind ?? 'education');
@@ -44,9 +47,10 @@ export function GoalForm({ id, kind: startKind }: { id?: string; kind?: GoalKind
   const [inflText, setInflText] = useState(existing?.inflationPa != null ? String(existing.inflationPa) : '');
   const [retText, setRetText] = useState(existing?.returnPa != null ? String(existing.returnPa) : '');
   const [stepText, setStepText] = useState(existing?.stepUpPa ? String(existing.stepUpPa) : '');
-  const [linked, setLinked] = useState<string[]>(() => (existing ? summaries.filter((s) => s.holding.goalId === existing.id).map((s) => s.holding.id) : []));
+  const [shares, setShare] = useShares(existing?.id, summaries);
   const [scope, setScope] = useState<Scope>(existing?.scope ?? 'household');
   const [done, setDone] = useState(existing?.closed === 1);
+  const [remind, setRemind] = useState<number | null>(existing?.remindDay ?? null);
   // A bumped key re-creates an AmountField, which otherwise only reads its value once.
   const [bump, setBump] = useState(0);
 
@@ -60,7 +64,7 @@ export function GoalForm({ id, kind: startKind }: { id?: string; kind?: GoalKind
   const defaultReturn = suggestedReturn(Math.max(0, monthsLeft ?? 0) / 12);
   const spend = useMemo(() => averageMonthlySpend(txns, today, { withEmis: true }), [txns, today]);
 
-  const worth = (typed ?? 0) + holdingsWorth(summaries.filter((s) => linked.includes(s.holding.id) && countable(s))).fromHoldings;
+  const worth = (typed ?? 0) + holdingsWorth(countedFrom(summaries, shares)).fromHoldings;
   const draft: GoalInputs = { kind, targetAmount: target, targetDate: meta.deadline ? date : null, inflationPa: infl ?? null, returnPa: ret ?? null, stepUpPa: step ?? null, monthlySaving: monthly };
   // Cheap (a few hundred steps at most), so worked out on every change rather than memoised.
   const plan = planGoal(draft, worth, today);
@@ -98,16 +102,16 @@ export function GoalForm({ id, kind: startKind }: { id?: string; kind?: GoalKind
         monthlyNeed: null,
         returnPostPa: null,
         pensionMonthly: null,
+        remindDay: remind,
         scope,
       },
-      linked,
+      shares,
       existing?.id,
     );
     toast('Goal saved', { tone: 'success' });
+    if (remind !== null) askForReminders();
     router.back();
   };
-
-  const toggle = (holdingId: string) => setLinked((l) => (l.includes(holdingId) ? l.filter((x) => x !== holdingId) : [...l, holdingId]));
 
   return (
     <Screen
@@ -190,7 +194,7 @@ export function GoalForm({ id, kind: startKind }: { id?: string; kind?: GoalKind
       <AmountField key={`typed-${bump}`} label="Already saved, not in your investments" hint="Optional" value={typed} onChange={setTyped} />
 
       <Section title="Investments that count towards it">
-        <HoldingLinks goalId={existing?.id ?? null} goals={goals} summaries={summaries} selected={linked} onToggle={toggle} />
+        <HoldingLinks goalId={existing?.id ?? null} goals={goals} summaries={summaries} shares={shares} onChange={setShare} />
       </Section>
 
       {meta.deadline ? <AmountField key={`monthly-${bump}`} label="Put aside each month" hint="Optional" value={monthly} onChange={setMonthly} /> : null}
@@ -206,6 +210,8 @@ export function GoalForm({ id, kind: startKind }: { id?: string; kind?: GoalKind
         </Section>
       ) : null}
 
+      <SwitchRow icon="notifications-outline" label="Remind me each month" description="A notification to put money aside, only while it needs it" value={remind !== null} onChange={(on) => setRemind(on ? payday : null)} />
+      {remind !== null ? <DayOfMonthField label="On the" value={remind} onChange={setRemind} /> : null}
       <SwitchRow icon="lock-closed-outline" label="Keep private" value={scope === 'personal'} onChange={(v) => setScope(v ? 'personal' : 'household')} />
       {existing ? <SwitchRow icon="checkmark-done-outline" label="Done" description="Move it out of the main list" value={done} onChange={setDone} /> : null}
     </Screen>
