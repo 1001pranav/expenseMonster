@@ -312,6 +312,8 @@ export interface Holding extends BaseRow {
   maturityDate: YMD | null;
   closed: 0 | 1;
   note: string | null;
+  /** The goal this counts towards (domain/goals.ts); null = none. A holding counts towards at most one goal, whole. */
+  goalId: string | null;
 }
 
 /**
@@ -340,6 +342,45 @@ export interface Trade extends BaseRow {
   /** 'manual', or where a fetched rate came from. */
   refSource: string | null;
   txnId: string | null;
+}
+
+export type GoalKind = 'retirement' | 'emergency' | 'education' | 'home' | 'vehicle' | 'wedding' | 'travel' | 'custom';
+
+/**
+ * Something the household is saving for (docs/PLANNING_PLAN.md). Retirement is a goal too, with extra
+ * inputs; its columns are null on every other kind, like a bond's on a share.
+ */
+export interface Goal extends BaseRow {
+  kind: GoalKind;
+  name: string;
+  /** Whose goal; null = the household's. */
+  memberId: string | null;
+  /** What it costs, in today's rupees. Null for retirement (worked out from the inputs below). */
+  targetAmount: Paise | null;
+  /** When it is needed; null = no deadline (an emergency fund). */
+  targetDate: YMD | null;
+  /** Percent a year the price of this rises. */
+  inflationPa: number | null;
+  /** Percent a year expected on what is saved for it. */
+  returnPa: number | null;
+  /** The monthly saving rises by this much each year (percent). */
+  stepUpPa: number | null;
+  /** Typed in, for money not recorded as an investment. Investments counting towards the goal are added to it. */
+  savedSoFar: Paise;
+  /** What the household plans to put aside each month. */
+  monthlySaving: Paise | null;
+  closed: 0 | 1;
+  note: string | null;
+  /** Retirement: stored as a year so "age" never goes stale; asked for as an age. */
+  birthYear: number | null;
+  retireAge: number | null;
+  planToAge: number | null;
+  /** Retirement: monthly spending wanted, in today's rupees. */
+  monthlyNeed: Paise | null;
+  /** Retirement: percent a year earned once retired. */
+  returnPostPa: number | null;
+  /** Retirement: pension or rent expected each month, today's rupees. */
+  pensionMonthly: Paise | null;
 }
 
 /** A phone in the household. Each phone publishes its own (id = its deviceId). */
@@ -412,6 +453,7 @@ export interface TableMap {
   household: HouseholdInfo;
   sync_holds: SyncHold;
   key_grants: KeyGrant;
+  goals: Goal;
   holdings: Holding;
   trades: Trade;
 }
@@ -423,6 +465,7 @@ export const SYNC_TABLES: TableName[] = [
   'sync_holds',
   'key_grants',
   'categories',
+  'goals',
   'holdings',
   'trades',
   'members',

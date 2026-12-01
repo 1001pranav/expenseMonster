@@ -4,6 +4,7 @@ import { pickerCategories } from '@/domain/categories';
 import { cycleFor } from '@/domain/cycle';
 import { todayYMD } from '@/domain/dates';
 import { computeDues } from '@/domain/dues';
+import { summarizeHoldings } from '@/domain/investments';
 import type { Category, TableMap, TableName } from '@/domain/types';
 import { paydayOf, useStore } from '@/db/store';
 
@@ -89,6 +90,14 @@ export function useCardLedger(cardId: string | undefined) {
     const card = cards.find((c) => c.id === cardId);
     return card ? { card, ledger: buildCardLedger(card, txns, overrides, today, undefined, loans) } : null;
   }, [cards, txns, overrides, loans, today, cardId]);
+}
+
+/** Every holding with its quantity, cost and value, worked out from its trades. */
+export function useHoldingSummaries() {
+  const holdings = useTable('holdings');
+  const trades = useTable('trades');
+  const txns = useTable('transactions');
+  return useMemo(() => summarizeHoldings(holdings, trades, txns), [holdings, trades, txns]);
 }
 
 export const useMembers = () => useTable('members');

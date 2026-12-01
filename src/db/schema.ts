@@ -136,17 +136,38 @@ export const TABLES: Record<TableName, Record<string, string>> = {
   household: { headDeviceId: T, keyId: T, removed: T },
   sync_holds: { holdDevice: T, since: T, until: T, tbl: T, recordId: T, decision: TN, note: T },
   key_grants: { recipient: TN, keyId: TN, sealed: TN },
-  holdings: { assetClass: TN, form: T, fundType: T, name: TN, symbol: T, unit: TN, purity: T, memberId: T, priceNow: I, priceAsOf: T, priceSource: T, faceValue: I, couponRate: R, maturityDate: T, closed: IN0, note: T },
+  goals: {
+    kind: TN,
+    name: TN,
+    memberId: T,
+    targetAmount: I,
+    targetDate: T,
+    inflationPa: R,
+    returnPa: R,
+    stepUpPa: R,
+    savedSoFar: IN0,
+    monthlySaving: I,
+    closed: IN0,
+    note: T,
+    // Retirement only; null on every other kind.
+    birthYear: I,
+    retireAge: I,
+    planToAge: I,
+    monthlyNeed: I,
+    returnPostPa: R,
+    pensionMonthly: I,
+  },
+  holdings: { assetClass: TN, form: T, fundType: T, name: TN, symbol: T, unit: TN, purity: T, memberId: T, priceNow: I, priceAsOf: T, priceSource: T, faceValue: I, couponRate: R, maturityDate: T, closed: IN0, note: T, goalId: T },
   trades: { holdingId: TN, side: TN, tradeDate: TN, amount: IN0, amountUnknown: IN0, quantity: I, unitPrice: I, charges: IN0, taxes: IN0, refRate: I, refSource: T, txnId: T },
 };
 
 /** Tables created after v1, by the migration that created them (older migrations must skip them). */
-const CREATED_IN: Partial<Record<TableName, number>> = { sms_formats: 2, devices: 5, household: 5, sync_holds: 5, key_grants: 6, holdings: 7, trades: 7, sms_senders: 14 };
+const CREATED_IN: Partial<Record<TableName, number>> = { sms_formats: 2, devices: 5, household: 5, sync_holds: 5, key_grants: 6, holdings: 7, trades: 7, sms_senders: 14, goals: 17 };
 /** Columns added to an existing table, by the migration that added them (with ALTER TABLE). */
 const ADDED_IN: Partial<Record<TableName, Record<string, number>>> = {
   devices: { publicKey: 6 },
   household: { keyId: 6, removed: 6 },
-  holdings: { fundType: 8, priceSource: 9, faceValue: 10, couponRate: 10, maturityDate: 10 },
+  holdings: { fundType: 8, priceSource: 9, faceValue: 10, couponRate: 10, maturityDate: 10, goalId: 17 },
   trades: { amountUnknown: 11 },
   loans: { cardId: 12, sourceTxnId: 12, processingFee: 12 },
   rules: { field: 13, source: 13, method: 13, cardId: 13, accountId: 13, rename: 13, learned: 13 },
@@ -255,4 +276,7 @@ export const MIGRATIONS: string[] = [
   // v16: categories can be hidden: kept for the entries filed under them, left out of pickers.
   // Existing categories get 0 (shown). Older app versions keep the field in `extra` when syncing.
   'ALTER TABLE "categories" ADD COLUMN "hidden" INTEGER NOT NULL DEFAULT 0;',
+  // v17: goals and retirement (domain/goals.ts, domain/retirement.ts), and which goal a holding counts towards.
+  // Existing holdings get NULL (no goal). Older app versions keep goals and goalId safely (domain/sync/forward.ts).
+  [createTable('goals', 17), 'ALTER TABLE "holdings" ADD COLUMN "goalId" TEXT;'].join('\n'),
 ];

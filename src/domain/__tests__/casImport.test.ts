@@ -22,6 +22,7 @@ const holding = (over: Partial<Holding>): Holding => ({
   maturityDate: null,
   closed: 0,
   note: null,
+  goalId: null,
   ...over,
 });
 
