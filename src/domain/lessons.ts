@@ -16,6 +16,7 @@ export const LESSON_IDS = [
   'tax-regimes',
   'term-insurance',
   'health-insurance',
+  'financial-risks',
   'emis',
   'credit-cards',
   'inflation',
@@ -50,13 +51,15 @@ export interface LearnContext {
   monthlySpend: Paise | null;
   /** One sentence on the retirement plan, if there is one. */
   retirement: string | null;
+  /** The risk check in a sentence or two (describeRisks), if it was worked out. */
+  risks?: string | null;
   money: (p: Paise, opts?: FormatOptions) => string;
 }
 
-export function buildLearnContext(health: HealthMetric[], safety: SafetyMetric[], monthlySpend: Paise | null, retirement: string | null, money: LearnContext['money']): LearnContext {
+export function buildLearnContext(health: HealthMetric[], safety: SafetyMetric[], monthlySpend: Paise | null, retirement: string | null, money: LearnContext['money'], risks: string | null = null): LearnContext {
   const metrics: LearnContext['metrics'] = {};
   for (const m of [...health, ...safety]) metrics[m.key] = { value: m.value, status: m.status, reason: m.reason };
-  return { metrics, monthlySpend, retirement, money };
+  return { metrics, monthlySpend, retirement, money, risks };
 }
 
 /** A metric the app could actually measure (not "unknown"). */
@@ -187,6 +190,21 @@ export const LESSONS: Lesson[] = [
       const m = known(c, 'health_cover');
       return m ? `Your health cover: ${m.value}. ${m.reason}` : null;
     },
+  },
+  {
+    id: 'financial-risks',
+    group: 'protect',
+    title: 'Know your financial risks',
+    hook: 'Name what could go wrong before it does.',
+    points: [
+      'A financial risk is anything that can take money away or stop it arriving: losing income, a hospital bill, a fall in the market, a loan you can no longer pay, or prices rising faster than your savings.',
+      'You cannot remove them, but you can decide how each is handled: keep a cushion, insure what you could not afford to lose, spread what you invest, and match each investment to when you need the money.',
+      'Insure against what would ruin you, not against small losses: health, life if others depend on your income, and anything the law or a lender requires, such as a vehicle.',
+      'Test the plan against a bad year, not an average one. Ask what happens if income falls by a third, or if shares fall by a third just before you need the money.',
+      'A clean check is not a clear future. The risk check can only see what you have entered, and lists at the bottom what it cannot see.',
+    ],
+    tryThis: { label: 'Open the risk check', href: '/risks' },
+    standing: (c) => c.risks ?? null,
   },
   {
     id: 'emis',

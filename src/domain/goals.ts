@@ -99,12 +99,16 @@ export function sharesFor(goalId: string, summaries: HoldingSummary[]): Record<s
   return out;
 }
 
-export function goalWorth(goal: Pick<Goal, 'id' | 'savedSoFar'>, summaries: HoldingSummary[]): GoalWorth {
-  const counted = summaries.filter(countable).flatMap((summary) => {
-    const percent = shareOf(summary.holding, goal.id);
+/** The investments counting towards a goal, each with the percent of it that does. */
+export function countedForGoal(goalId: string, summaries: HoldingSummary[]): Counted[] {
+  return summaries.filter(countable).flatMap((summary) => {
+    const percent = shareOf(summary.holding, goalId);
     return percent > 0 ? [{ summary, percent }] : [];
   });
-  const h = holdingsWorth(counted);
+}
+
+export function goalWorth(goal: Pick<Goal, 'id' | 'savedSoFar'>, summaries: HoldingSummary[]): GoalWorth {
+  const h = holdingsWorth(countedForGoal(goal.id, summaries));
   return { typed: goal.savedSoFar, ...h, worth: goal.savedSoFar + h.fromHoldings };
 }
 

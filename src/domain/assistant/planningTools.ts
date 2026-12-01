@@ -3,6 +3,7 @@ import { safetyNet } from '../checkup';
 import { GOAL_STATUS, goalMeta, goalWorth, planGoal, retirementInputOf } from '../goals';
 import { formatINR, type Paise } from '../money';
 import { checkRetirement, planRetirement } from '../retirement';
+import { AREA_LABEL, LEVEL_WORD, assessRisks, describeRisks } from '../risks';
 import type { FinanceSnapshot, FinanceTool } from './tools';
 
 /**
@@ -101,6 +102,23 @@ export function planningTools(snap: FinanceSnapshot, today: YMD): Record<string,
                 }
               : {}),
           })),
+        };
+      },
+    },
+
+    risks: {
+      description:
+        'Risk check: what could hurt the household’s finances (income, spending, debt, investments, insurance, plans), most serious first, each with what was found and why it matters. Use for "what are my biggest risks?".',
+      parameters: { type: 'object', properties: {} },
+      run: () => {
+        const report = assessRisks({ ...snap, goals: snap.goals ?? [], summaries, members }, today, money);
+        const found = report.risks.filter((r) => r.level === 'high' || r.level === 'medium' || r.level === 'low');
+        return {
+          summary: describeRisks(report),
+          risks: found.slice(0, 8).map((r) => ({ name: r.title, area: AREA_LABEL[r.area], how_serious: LEVEL_WORD[r.level], found: r.found, why: r.why })),
+          more_not_shown: Math.max(0, found.length - 8),
+          could_not_check: report.risks.filter((r) => r.level === 'unknown').map((r) => r.title),
+          limits: 'Only what has been entered is checked: not bank balances, property, employer insurance, nominees on investments or a will.',
         };
       },
     },

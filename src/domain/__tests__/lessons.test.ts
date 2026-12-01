@@ -1,25 +1,9 @@
-/// <reference types="node" />
-import { existsSync, readdirSync } from 'fs';
-import { join } from 'path';
+import { routeExists } from './routes';
 import { GLOSSARY, INFLATION, COMPOUNDING, LESSONS, LESSON_GROUPS, LESSON_IDS, buildLearnContext, lessonById, suggestedLessons, type LearnContext } from '../lessons';
 
 const money = (p: number) => `₹${Math.round(p / 100)}`;
 const ctx = (over: Partial<LearnContext> = {}): LearnContext => ({ metrics: {}, monthlySpend: null, retirement: null, money, ...over });
 const metric = (status: 'good' | 'watch' | 'risk' | 'unknown', value = '10%', reason = 'Because.') => ({ value, status, reason });
-
-/** Does `src/app` have a screen for this path? Folders written (like this) in brackets don't add to the path. */
-function routeExists(path: string): boolean {
-  const walk = (dir: string, segs: string[]): boolean => {
-    const entries = readdirSync(dir, { withFileTypes: true });
-    const groups = entries.filter((e) => e.isDirectory() && /^\(.+\)$/.test(e.name)).map((e) => join(dir, e.name));
-    if (!segs.length) return existsSync(join(dir, 'index.tsx')) || groups.some((g) => walk(g, segs));
-    const [head, ...rest] = segs;
-    if (!rest.length && existsSync(join(dir, `${head}.tsx`))) return true;
-    if (existsSync(join(dir, head)) && walk(join(dir, head), rest)) return true;
-    return groups.some((g) => walk(g, segs));
-  };
-  return walk(join(__dirname, '../../app'), path.split('/').filter(Boolean));
-}
 
 describe('the route check', () => {
   it('finds screens, including ones inside a (group) folder, and rejects ones that are not there', () => {
@@ -29,7 +13,11 @@ describe('the route check', () => {
     expect(routeExists('/policy/new')).toBe(true);
     expect(routeExists('/goals/new')).toBe(true);
     expect(routeExists('/nope')).toBe(false);
-    expect(routeExists('/goals/nope')).toBe(false);
+    expect(routeExists('/goals/nope/deeper')).toBe(false);
+    // A dynamic screen stands for any value.
+    expect(routeExists('/goals/abc')).toBe(true);
+    expect(routeExists('/policy/abc')).toBe(true);
+    expect(routeExists('/retirement?id=abc')).toBe(true);
   });
 });
 
@@ -152,6 +140,11 @@ describe('where you stand', () => {
     const c = ctx({ monthlySpend: 41_234_57, money: (p) => `₹${p / 100}` });
     expect(lessonById('emergency-fund')!.standing!(c)).toBe('Your usual spending is ₹41235 a month, so 6 months would be ₹247407.');
     expect(lessonById('inflation')!.standing!(c)).not.toMatch(/\.\d/);
+  });
+
+  it('shows the risk check on the risks lesson, and nothing without it', () => {
+    expect(lessonById('financial-risks')!.standing!(ctx({ risks: '2 need attention. Most serious: Overdue payments.' }))).toBe('2 need attention. Most serious: Overdue payments.');
+    expect(lessonById('financial-risks')!.standing!(ctx())).toBeNull();
   });
 
   it('shows the retirement plan on the retirement lesson', () => {

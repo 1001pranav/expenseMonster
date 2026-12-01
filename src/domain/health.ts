@@ -40,14 +40,14 @@ function lastCompleteMonths(today: YMD, count: number): string[] {
 }
 
 /**
- * The complete months (up to HEALTH_MONTHS, newest first) to average over: only months since tracking
+ * The complete months (up to `count`, default HEALTH_MONTHS, newest first) to average over: only months since tracking
  * began, so a new user's income isn't averaged with months that have no entries at all. `since` is the
  * month of the first entry, null when there are none.
  */
-export function trackedMonths(transactions: Transaction[], today: YMD): { months: string[]; since: string | null } {
+export function trackedMonths(transactions: Transaction[], today: YMD, count = HEALTH_MONTHS): { months: string[]; since: string | null } {
   const first = transactions.filter(isLive).reduce<string | null>((a, t) => (a === null || t.occurredAt < a ? t.occurredAt : a), null);
   const since = first ? monthKey(isoToYMD(first)) : null;
-  return { months: since ? lastCompleteMonths(today, HEALTH_MONTHS).filter((m) => m >= since) : [], since };
+  return { months: since ? lastCompleteMonths(today, count).filter((m) => m >= since) : [], since };
 }
 
 /**

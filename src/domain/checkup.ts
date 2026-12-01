@@ -20,7 +20,7 @@ export interface MonthlyAverage {
 
 const isLoanPayment = (t: Transaction) => t.type === 'expense' && t.linkType === 'loan';
 /** Older entries filed as spending under Investments: savings, not what living costs. */
-const isLegacyInvestment = (t: Transaction) => t.type === 'expense' && t.categoryId === LEGACY_INVEST_CATEGORY;
+export const isLegacyInvestment = (t: Transaction) => t.type === 'expense' && t.categoryId === LEGACY_INVEST_CATEGORY;
 
 /**
  * What a month of living costs, averaged over the last complete months. `withEmis: false` leaves out

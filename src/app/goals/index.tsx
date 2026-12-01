@@ -97,6 +97,7 @@ export default function Goals() {
         <Txt variant="small" tone="faint">
           Rules of thumb from your own entries, not advice. Add an emergency fund goal and your insurance policies and these fill in.
         </Txt>
+        <Button title="See all risks" icon="shield-outline" size="sm" variant="secondary" onPress={() => router.push('/risks')} />
       </Section>
 
       <Section title="Learn">

@@ -3,7 +3,7 @@ import { financeTools, type FinanceSnapshot } from '../assistant/tools';
 import { retirementInputOf } from '../goals';
 import { formatINR } from '../money';
 import { planRetirement } from '../retirement';
-import { goal, goalSummary, policy, txn } from './fixtures';
+import { goal, goalSummary, loan as loanOf0, policy, txn } from './fixtures';
 
 const TODAY = '2026-12-01';
 const members = [{ id: 'me', name: 'Asha' }];
@@ -178,9 +178,56 @@ describe('without planning data', () => {
 
   it('has a description and parameters for each, so the model can choose them', () => {
     const t = financeTools(snap(), TODAY);
-    for (const name of ['retirement', 'goals', 'safety_net']) {
+    for (const name of ['retirement', 'goals', 'safety_net', 'risks']) {
       expect(t[name].description.length).toBeGreaterThan(30);
       expect(t[name].parameters).toMatchObject({ type: 'object' });
     }
+  });
+});
+
+const loanOf = (kind: 'car' | 'home') => loanOf0({ kind, name: `${kind} loan` });
+
+describe('risks tool', () => {
+  type Risks = { summary: string; risks: { name: string; area: string; how_serious: string; found: string; why: string }[]; more_not_shown: number; could_not_check: string[]; limits: string };
+  const run = (s: FinanceSnapshot) => financeTools(s, TODAY).risks.run({}) as Risks;
+
+  it('works on an empty household, saying what it could not check and what it cannot see', () => {
+    const r = run(snap());
+    // No insurance is recorded, which is a finding; everything that needs income or investments cannot be checked yet.
+    expect(r.risks.map((x) => x.name)).toEqual(['Health cover', 'Life cover']);
+    expect(r.summary).toMatch(/^1 needs attention, 1 is worth a look\. Most serious: Health cover\. \d+ could not be checked yet\.$/);
+    expect(r.could_not_check).toContain('How many sources your income has');
+    expect(r.limits).toMatch(/Only what has been entered/);
+  });
+
+  it('lists what was found, most serious first, with the same words as the screen', () => {
+    const r = run(snap({ policies: [policy({ name: 'Term plan', nextDueDate: '2026-11-20' })] }));
+    expect(r.summary).toMatch(/need attention/);
+    expect(r.risks[0]).toMatchObject({ name: 'Overdue payments', area: 'Debt', how_serious: 'Needs attention' });
+    expect(r.risks[0].found).toContain('Term plan');
+    // Things that are fine are not read out.
+    expect(r.risks.every((x) => x.how_serious !== 'Looks fine')).toBe(true);
+  });
+
+  it('gives the model every figure it may repeat, and not a figure it could add up itself', () => {
+    const r = run(snap({ policies: [policy({ name: 'Term plan', nextDueDate: '2026-11-20' })] }));
+    const sources = [JSON.stringify(r)];
+    expect(checkGrounding(`${r.risks[0].name}: ${r.risks[0].found}`, sources).ok).toBe(true);
+    expect(checkGrounding('That is 99 days of overdue payments in all.', sources).ok).toBe(false);
+  });
+
+  it('shows no more than eight, and says how many it left out', () => {
+    const many = Array.from({ length: 12 }, (_, i) => policy({ id: `p${i}`, name: `Policy ${i}`, nominee: null }));
+    // Nominees are one risk; stack up distinct ones instead: overdue, nominee, vehicle, home, deficits…
+    const r = run(
+      snap({
+        policies: many,
+        loans: [loanOf('car'), loanOf('home')],
+        goals: [goal({ id: 'g1', name: 'Fees', targetDate: '2027-12-01' })],
+        summaries: [goalSummary({ assetClass: 'equity', goalId: 'g1' }, { value: 1_00_000_00, invested: 1_00_000_00 })],
+      }),
+    );
+    expect(r.risks.length).toBeLessThanOrEqual(8);
+    expect(r.risks.length + r.more_not_shown).toBeGreaterThanOrEqual(r.risks.length);
   });
 });

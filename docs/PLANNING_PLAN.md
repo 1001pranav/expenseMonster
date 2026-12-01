@@ -197,6 +197,7 @@ Built on branch `ccr-b70173ac-1axxgr`.
 | Splitting a holding | `domain/goals.ts` (`sharesOf`, `applyShare`), `data/goals.ts`, `ui/components/HoldingLinks.tsx`, `ui/hooks/useShares.ts` |
 | Reminders | `domain/goalReminders.ts`, `services/notifications.ts` |
 | Assistant tools | `domain/assistant/planningTools.ts`, `services/assistant.ts` |
+| Risk check | `domain/risks.ts`, `domain/exposure.ts`, `app/risks.tsx`, `ui/components/RiskRows.tsx`, `ui/hooks/useRiskReport.ts` |
 | Tables, columns, migrations v17 and v18 | `domain/types.ts`, `db/schema.ts`, `db/store.ts` |
 
 **How it was checked.** Typecheck and lint are clean. The maths is tested against hand-worked values and
@@ -234,3 +235,74 @@ needs trying on a phone. Do these on a device before release.
 - The first-year spending prefill is only as good as the entries: a month with missing entries lowers it.
 - `monthlyNeed` and pension are in today's rupees and fixed at save time; they don't follow inflation until
   the user edits them (which is how a plan in today's money is meant to work, but is worth knowing).
+
+## 10. Risk check
+
+**What was there:** "risk" was only a Good / Watch / At risk dot on four health metrics (savings rate, EMIs,
+card use, budgets). Nothing looked at how much hangs on one income or one share, what a fall in shares
+would do, money needed soon sitting in shares, a premium gone overdue, or insurance that the loans and
+bills imply but nobody recorded.
+
+**What it is now:** Household → *Risk check* (`/risks`). It gathers the health and safety-net measures and
+adds the missing ones, every finding with what was seen (figures), why it matters, and what to do. Grouped
+by how serious: *Needs attention*, *Worth a look*, *Worth knowing*, *Can't check yet*, and a collapsed
+*Looks fine*. At the bottom, **what it can't see**.
+
+**No single score.** A "risk score of 72" would be a precise-looking number resting on thresholds that are
+judgment calls. Counts and a sentence say the same thing without pretending.
+
+| Area | Check | Raised when |
+|---|---|---|
+| Income | One source | 90%+ of income from one payee or category (low: common, and the cushion is the answer) |
+| | Swings | lowest of the last 4–6 months under 50% of the best (medium), under 70% (low) |
+| | Emergency cushion | reused: under 3 months high, under 6 low |
+| Spending | Months overspent | spent more than came in in 3 of the last 6 (high), 2 (medium) |
+| | Savings left | reused: spending above income high, under 20% low |
+| Debt | EMIs if income fell | EMIs would be over 60% of income after a 30% fall (high), over 50% (medium) |
+| | Overdue payments | any EMI, card or premium overdue (high), a bill (medium) |
+| | EMIs, card use | reused |
+| Investments | One share | a single share is 40%+ of what is recorded (high), 25%+ (medium) |
+| | The mix | 80%+ in shares (medium); 50%+ in gold or in things hard to sell (low) |
+| | If shares fell 35% | always shown with the loss in rupees and the effect on the retirement plan; low if it costs 15%+ |
+| | Money needed soon | a goal due within 3 years, or retirement within 5, 50% (60%) in shares medium, 80% high |
+| | Long-term money kept very safe | 10+ years (retirement 15+) away with under 15% in shares (low): inflation risk |
+| Insurance | Vehicle | a car loan or FASTag with no vehicle policy (high) |
+| | Home | a home loan with no home policy (medium) |
+| | Nominees | a life or term policy with no nominee (medium) |
+| | Life, health cover | reused |
+| Plans | Retirement | short and under half of the way there (high), short (medium) |
+| | Goals | behind or overdue (medium), no saving planned (low) |
+
+**These thresholds are judgment calls**, taken from common rules of thumb and the same ones the lessons
+quote (a fall of 35% matches "more than a third in 2008 and in early 2020"). They are constants at the top of
+`domain/risks.ts`; change them there, and the tests will say what else moves.
+
+**How a fund is counted.** An equity fund is shares, a balanced fund half, a debt or gold fund neither; a
+fund with no type set is counted as shares (the cautious reading) and the result says so. Worth is the
+current value where a price is set, else what was paid.
+
+**What it cannot see** (listed on the screen, and returned by the assistant): bank balances, property and
+vehicles, whether a loan is floating or fixed, employer insurance, who depends on you, nominees on bank
+accounts and investments, and a will. A clean check is not a clear future.
+
+## 11. Gaps found while checking (not built)
+
+Found by searching the code and the specs, not from a wish list. Ranked by what I think it is worth.
+
+| # | Gap | Evidence | Why it matters | My view |
+|---|---|---|---|---|
+| 1 | **Cash-flow forecast** for the next 1–3 months | no forecast code at all | Answers "will next month be tight?" from dues, expected income and usual spending. Needs no balances. | Build next. |
+| 2 | **Repeating-payment detection** (subscriptions) | `UX_AUDIT.md` P0 #2 still open. `recentRepeats` (`domain/captures.ts`) only offers a one-tap re-entry in the transaction form; nothing proposes turning a repeating payee and amount into a bill | People forget subscriptions and SIPs; billers must be set up by hand today. | Build. |
+| 3 | **Last known balance from bank SMS** | `REDESIGN_SPEC.md` §7.6 proposed it; no code parses a balance | The safe route to cash on hand (`REDESIGN_SPEC.md` §9 argues computed balances drift). Without it the risk check cannot see liquidity. | Build; per-bank formats make it the biggest of these. |
+| 4 | **Net worth** | deliberately absent | Possible only after #3. A partial one (investments minus loans) is possible now but would mislead. | Wait for #3. |
+| 5 | **Old vs new tax regime comparison** | the Tax screen computes old-regime deductions, then tells you to compare | The most useful number at filing time. Needs slab rates that change yearly. | Only with a dated rules table and source, like `capitalGains.ts`. A wrong tax number costs trust. |
+| 6 | **Which loan to prepay first** | per-loan prepayment simulator exists; nothing compares loans | Small and valuable with a lump sum. `simulatePrepayment` already does the maths. | Build; low effort. |
+| 7 | **"If something happens to me" sheet** (where policies, accounts, investments and nominees are) | nominee exists on policies only | The risk check lists nominees and wills as blind spots. Emotionally the most important item here, and the most sensitive. | Needs a privacy design first. |
+| 8 | **Calendar view of dues** | `REDESIGN_SPEC.md` §2.5 describes a month-calendar toggle; `app/(tabs)/dues.tsx` has only a Dues / Budgets switch | Spec says planners want it. | Build. |
+| 9 | **Hindi and regional languages** | no i18n anywhere; strings are inline (`UX_AUDIT.md` P2 #14) | Large for the market. Large to do: every screen. | A project, not a task. |
+| 10 | **PDF statement / year in review** | CSV export only (`services/sync.ts`) | Medium. | Later. |
+| 11 | **Component tests** | none; screens are checked by typecheck and lint only | I proved a render-test setup works (React Native Testing Library) and then deleted it, because adding it was not asked for. | Add: it is what would have caught regressions on screens. |
+
+**Left out on purpose** (disagreed in `REDESIGN_SPEC.md` §9, and I agree): a notifications inbox, splitting
+with people outside the household.
+

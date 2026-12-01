@@ -145,6 +145,7 @@ export default function Hub() {
           <ListRow icon="wallet-outline" title="Regular income" subtitle={incomes.length ? `${incomes.length} added` : 'Salary, or rent you receive'} chevron onPress={() => router.push('/income')} />
           <ListRow icon="trending-up-outline" title="Investments" subtitle="Gold, shares, funds… by person and joint" chevron onPress={() => router.push('/investments')} />
           <ListRow icon="flag-outline" title="Goals and retirement" subtitle={goals.length ? `${goals.length} ${goals.length === 1 ? 'goal' : 'goals'}` : 'What you’re saving for, and how much to retire'} chevron onPress={() => router.push('/goals')} />
+          <ListRow icon="shield-outline" title="Risk check" subtitle="What could hurt your finances, and what to do" chevron onPress={() => router.push('/risks')} />
           <ListRow icon="receipt-outline" title="Tax saver" subtitle="Deductions this year, old regime" chevron onPress={() => router.push('/tax')} />
           <ListRow icon="school-outline" title="Learn" subtitle="Short lessons on money, with your own numbers" chevron onPress={() => router.push('/learn')} />
         </List>

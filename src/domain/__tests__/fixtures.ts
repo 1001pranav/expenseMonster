@@ -1,5 +1,5 @@
 import type { HoldingSummary } from '../investments';
-import type { BaseRow, Bill, Biller, CategoryRule, CreditCard, Goal, Holding, Policy, Transaction } from '../types';
+import type { BaseRow, Bill, Biller, CategoryRule, CreditCard, Goal, Holding, Loan, Policy, Transaction } from '../types';
 
 let n = 0;
 export const base = (over: Partial<BaseRow> = {}): BaseRow => ({
@@ -188,5 +188,28 @@ export const policy = (over: Partial<Policy> = {}): Policy => ({
   nominee: null,
   autopay: 0,
   active: 1,
+  ...over,
+});
+
+export const loan = (over: Partial<Loan> = {}): Loan => ({
+  ...base(),
+  name: 'Home loan',
+  direction: 'borrowed',
+  kind: 'home',
+  lender: 'SBI',
+  memberId: null,
+  principal: 20_00_000_00,
+  ratePa: 8.5,
+  interestType: 'reducing',
+  tenureMonths: 240,
+  firstEmiDate: '2024-01-05',
+  emi: 17_356_00,
+  paidBeforeTracking: 0,
+  closed: 0,
+  upiId: null,
+  note: null,
+  cardId: null,
+  sourceTxnId: null,
+  processingFee: 0,
   ...over,
 });

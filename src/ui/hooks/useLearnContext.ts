@@ -5,8 +5,10 @@ import { financialHealth } from '@/domain/health';
 import { buildLearnContext, type LearnContext } from '@/domain/lessons';
 import { formatINR, type FormatOptions, type Paise } from '@/domain/money';
 import { describeRetirement, planRetirement } from '@/domain/retirement';
+import { describeRisks } from '@/domain/risks';
 import { useStore } from '@/db/store';
 import { useHoldingSummaries, useMembers, usePayday, useTable, useToday } from '@/data/hooks';
+import { useRiskReport } from './useRiskReport';
 
 /**
  * What a lesson needs to speak in the reader's own numbers: the same health and safety-net checks the
@@ -25,6 +27,7 @@ export function useLearnContext(): LearnContext {
   const policies = useTable('policies');
   const members = useMembers();
   const summaries = useHoldingSummaries();
+  const report = useRiskReport();
 
   return useMemo(() => {
     const money = (p: Paise, opts?: FormatOptions) => (hidden ? '₹ ••••' : formatINR(p, opts));
@@ -34,6 +37,6 @@ export function useLearnContext(): LearnContext {
     const goal = goals.find((g) => g.kind === 'retirement' && !g.closed);
     const input = goal ? retirementInputOf(goal, goalWorth(goal, summaries).worth, today) : null;
     const plan = input ? planRetirement(input) : null;
-    return buildLearnContext(health, safety, spend, input && plan ? describeRetirement(input, plan, money) : null, money);
-  }, [hidden, transactions, loans, cards, cardOverrides, budgets, payday, goals, policies, members, summaries, today]);
+    return buildLearnContext(health, safety, spend, input && plan ? describeRetirement(input, plan, money) : null, money, describeRisks(report));
+  }, [hidden, transactions, loans, cards, cardOverrides, budgets, payday, goals, policies, members, summaries, today, report]);
 }
