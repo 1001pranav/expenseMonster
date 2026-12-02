@@ -14,7 +14,7 @@ import { PaydaySheet, paydayText } from '@/ui/components/PaydaySheet';
 import { Screen } from '@/ui/components/Screen';
 import { space, useTheme } from '@/ui/theme';
 
-/** The page body, also shown inside the Insights tab. */
+/** The page body, also shown as the Budgets view of the Plan tab. */
 export function BudgetsBody() {
   const { colors } = useTheme();
   const money = useMoneyText();
