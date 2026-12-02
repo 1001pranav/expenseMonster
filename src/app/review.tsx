@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { cardHintOf, duplicateOf, splitCaptures } from '@/domain/captures';
 import { formatDay, isoToYMD, relativeDay, toYMD } from '@/domain/dates';
@@ -30,17 +30,34 @@ export default function Review() {
   const [importing, setImporting] = useState(false);
   const { ready, needsYou } = useMemo(() => splitCaptures(transactions), [transactions]);
 
-  const approve = async (t: Transaction) => {
-    await approveCapture(t.id);
-    toast('Approved', { tone: 'success', actionLabel: 'Undo', onAction: () => update('transactions', t.id, { status: 'pending' }) });
+  // One save at a time per capture: a second tap (or a swipe after a tap) would act on it twice.
+  const busy = useRef(new Set<string>());
+  const act = async (t: Transaction, run: () => Promise<unknown>, done: string) => {
+    if (busy.current.has(t.id)) return;
+    busy.current.add(t.id);
+    try {
+      await run();
+      toast(done, { tone: done === 'Approved' ? 'success' : 'default', actionLabel: 'Undo', onAction: () => update('transactions', t.id, { status: 'pending' }).catch(() => {}) });
+    } catch (e) {
+      // Say what went wrong instead of failing silently or with a raw error.
+      toast(`Couldn't ${done === 'Approved' ? 'approve' : 'reject'} ${t.payee ?? 'it'}: ${(e as Error).message}`, { tone: 'error' });
+    } finally {
+      busy.current.delete(t.id);
+    }
   };
-  const reject = async (t: Transaction) => {
-    await rejectCapture(t.id);
-    toast('Rejected', { actionLabel: 'Undo', onAction: () => update('transactions', t.id, { status: 'pending' }) });
-  };
+  const approve = (t: Transaction) => act(t, () => approveCapture(t.id), 'Approved');
+  const reject = (t: Transaction) => act(t, () => rejectCapture(t.id), 'Rejected');
   const approveReady = async () => {
-    for (const t of ready) await approveCapture(t.id);
-    toast(`Approved ${ready.length}`, { tone: 'success' });
+    let n = 0;
+    try {
+      for (const t of ready) {
+        await approveCapture(t.id);
+        n++;
+      }
+      toast(`Approved ${n}`, { tone: 'success' });
+    } catch (e) {
+      toast(`Approved ${n} of ${ready.length}. ${(e as Error).message}`, { tone: 'error' });
+    }
   };
 
   // Tapping Import is the user asking, so the Android prompt may show here (never on its own).
@@ -159,10 +176,10 @@ export default function Review() {
                   </View>
                   <Money value={b.amount} style={{ fontSize: 15 }} />
                 </Row>
+                <Button title="Add bill" onPress={() => update('bills', b.id, { status: 'open' }).then(() => toast('Bill added, reminder set', { tone: 'success' }), (e: Error) => toast(e.message, { tone: 'error' }))} />
                 <Row gap={1}>
                   <Button title="Ignore" variant="secondary" onPress={() => remove('bills', b.id)} style={{ flex: 1 }} />
                   <Button title="Edit" variant="secondary" style={{ flex: 1 }} onPress={() => router.push({ pathname: '/bill/new', params: { id: b.id } })} />
-                  <Button title="Add bill" style={{ flex: 1.4 }} onPress={() => update('bills', b.id, { status: 'open' }).then(() => toast('Bill added, reminder set', { tone: 'success' }))} />
                 </Row>
               </Card>
             );
@@ -276,10 +293,11 @@ function Question({ t, cards, hasCategory, onApprove, onReject }: { t: Transacti
             .slice(0, 2)}
         </Row>
       )}
+      {/* Approve on its own row: three buttons side by side get cut off at large text sizes. */}
+      {hint ? null : <Button title={`Approve ${formatINR(t.amount, { decimals: 'auto' })}`} onPress={onApprove} />}
       <Row gap={1}>
         <Button title="Reject" variant="secondary" onPress={onReject} style={{ flex: 1, backgroundColor: colors.expenseSoft }} />
-        {hint ? null : <Button title="Change" variant="secondary" onPress={() => router.push(`/txn/${t.id}`)} style={{ flex: 1 }} />}
-        <Button title={`Approve ${formatINR(t.amount, { decimals: 'auto' })}`} onPress={onApprove} style={{ flex: 2 }} disabled={Boolean(hint)} />
+        <Button title={hint ? 'Open it' : 'Change'} variant="secondary" onPress={() => router.push(`/txn/${t.id}`)} style={{ flex: 1 }} />
       </Row>
     </>
   );
