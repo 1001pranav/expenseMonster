@@ -12,11 +12,12 @@ import { answerCardHint, approveCapture, keepBothCaptures, rejectCapture } from 
 import { useCategoryMap, usePending, useTable, useToday } from '@/data/hooks';
 import { importBankSms, requestSmsPermission, smsCaptureAvailable } from '@/services/smsInbox';
 import { SmsSource } from '@/ui/components/CaptureSource';
-import { Button, Card, Chip, EmptyState, IconCircle, Money, Pill, Row, Section, Txt, type IconName } from '@/ui/components/core';
+import { Button, Card, Chip, EmptyState, IconCircle, List, Money, Pill, Row, Txt, type IconName } from '@/ui/components/core';
+import { Ionicons } from '@expo/vector-icons';
 import { toast } from '@/ui/components/feedback';
-import { Screen } from '@/ui/components/Screen';
+import { GlassButton, HeroCard, HeroScreen, ON_HERO, ON_HERO_MUTED } from '@/ui/components/Screen';
 import { SwipeRow } from '@/ui/components/SwipeRow';
-import { fonts, space, useTheme } from '@/ui/theme';
+import { fonts, radius, space, useTheme } from '@/ui/theme';
 
 export default function Review() {
   const { colors } = useTheme();
@@ -58,124 +59,158 @@ export default function Review() {
     }
   };
 
+  const readyTotal = ready.reduce((a, t) => a + t.amount, 0);
+  const readyNames = ready
+    .slice(0, 2)
+    .map((t) => `${t.payee ?? 'Payment'} ${formatINR(t.amount, { decimals: 'auto' })}`)
+    .join(' · ');
+  const smsRead = importedTo ? `SMS read ${relativeDay(toYMD(new Date(importedTo)), today).replace(/^(Today|Yesterday)$/, (w) => w.toLowerCase())}` : null;
+  const waiting = transactions.length + bills.length;
+
   return (
-    <Screen
+    <HeroScreen
       title="Check captures"
-      subtitle={
-        transactions.length
-          ? [`${transactions.length} to check`, importedTo ? `SMS read ${relativeDay(toYMD(new Date(importedTo)), today).replace(/^(Today|Yesterday)$/, (w) => w.toLowerCase())}` : null].filter(Boolean).join(' · ')
-          : 'Nothing is saved until you approve it'
-      }
+      subtitle={waiting ? `${waiting} waiting · nothing is booked until you approve` : 'Nothing is saved until you approve it'}
       back
-      right={smsCaptureAvailable ? <Button title="Import" icon="download-outline" variant="ghost" size="sm" loading={importing} onPress={importSms} /> : undefined}
-      footer={ready.length ? <Button title={ready.length === 1 ? 'Approve the one read clearly' : `Approve ${ready.length} that were read clearly`} icon="checkmark-done" variant="success" size="lg" onPress={approveReady} /> : undefined}
+      tabBar={false}
+      right={smsCaptureAvailable ? <GlassButton icon="download-outline" text={importing ? 'Reading…' : 'Import'} label="Import bank SMS" onPress={importing ? () => {} : importSms} /> : undefined}
+      hero={
+        ready.length ? (
+          <HeroCard style={{ flexDirection: 'row', alignItems: 'center', gap: space(1.5) }}>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Txt style={{ color: ON_HERO_MUTED, fontSize: 15, fontWeight: fonts.medium }}>Read clearly</Txt>
+              <Txt style={{ color: ON_HERO, fontSize: 30, lineHeight: 36, fontWeight: fonts.semibold }}>{ready.length} ready</Txt>
+              <Txt style={{ color: ON_HERO_MUTED, fontSize: 13, lineHeight: 18 }} numberOfLines={1}>
+                {ready.length > 2 ? `${formatINR(readyTotal, { decimals: 'never' })} in all` : readyNames}
+              </Txt>
+            </View>
+            <Pressable
+              onPress={approveReady}
+              accessibilityRole="button"
+              accessibilityLabel={ready.length === 1 ? 'Approve the one read clearly' : `Approve all ${ready.length} read clearly`}
+              style={({ pressed }) => ({ height: 44, paddingHorizontal: 18, borderRadius: 22, backgroundColor: '#FFFFFF', justifyContent: 'center', opacity: pressed ? 0.85 : 1 })}
+            >
+              <Txt style={{ color: '#13235A', fontSize: 15, fontWeight: fonts.semibold }}>{ready.length === 1 ? 'Approve' : ready.length === 2 ? 'Approve both' : 'Approve all'}</Txt>
+            </Pressable>
+          </HeroCard>
+        ) : smsRead ? (
+          <View style={{ paddingHorizontal: 20, paddingBottom: 4 }}>
+            <Txt style={{ color: ON_HERO_MUTED, fontSize: 13 }}>{smsRead}</Txt>
+          </View>
+        ) : null
+      }
     >
-      {transactions.length + bills.length === 0 ? (
+      {waiting === 0 ? (
         <EmptyState icon="checkmark-done-circle-outline" title="All caught up" body="Share a payment screenshot from GPay / PhonePe to ExpenseMonster, or paste a bank SMS." action="Scan a screenshot" onAction={() => router.replace('/scan')} />
       ) : null}
 
       {ready.length ? (
-        <Section>
-          <SectionHead title={`Ready · ${ready.length}`} note="Read clearly, known payee" />
-          <Card padded={false} style={{ overflow: 'hidden' }}>
-            {ready.map((t, i) => (
-              <View key={t.id}>
-                {i ? <View style={{ height: 1, backgroundColor: colors.surfaceAlt, marginLeft: space(8.5) }} /> : null}
-                <Pressable onPress={() => router.push(`/txn/${t.id}`)} accessibilityRole="button" style={({ pressed }) => ({ paddingHorizontal: space(2), paddingVertical: space(1.5), backgroundColor: pressed ? colors.surfaceAlt : 'transparent' })}>
-                  <CaptureLine t={t} cat={cats.get(t.categoryId ?? '')} card={cards.find((c) => c.id === t.cardId)} today={today} />
-                  {t.source === 'sms' ? <SmsSource txnId={t.id} inset /> : null}
-                </Pressable>
-              </View>
+        <>
+          <SectionHead title="Ready" note="Known payee, read clearly" />
+          <List>
+            {ready.map((t) => (
+              <Pressable key={t.id} onPress={() => router.push(`/txn/${t.id}`)} accessibilityRole="button" style={({ pressed }) => ({ paddingHorizontal: space(2), paddingVertical: space(1.5), backgroundColor: pressed ? colors.surfaceAlt : 'transparent' })}>
+                <CaptureLine t={t} cat={cats.get(t.categoryId ?? '')} card={cards.find((c) => c.id === t.cardId)} today={today} chevron />
+                {t.source === 'sms' ? <SmsSource txnId={t.id} inset /> : null}
+              </Pressable>
             ))}
-          </Card>
-        </Section>
+          </List>
+        </>
       ) : null}
 
       {needsYou.length ? (
-        <Section>
-          <SectionHead title={`Needs you · ${needsYou.length}`} note="One question each" />
-          <View style={{ gap: space(1.25) }}>
-            {needsYou.map((t) => (
-              <Card key={t.id} padded={false} style={{ overflow: 'hidden' }}>
+        <>
+          <SectionHead title="Needs you" note={needsYou.length === 1 ? '1 question' : `${needsYou.length} questions`} />
+          {needsYou.map((t) => (
+            <Card key={t.id} padded={false}>
+              <View style={{ borderRadius: radius.lg, overflow: 'hidden' }}>
                 <SwipeRow left={[{ label: 'Approve', icon: 'checkmark', color: colors.good, onPress: () => approve(t) }]} right={[{ label: 'Reject', icon: 'close', color: colors.expense, onPress: () => reject(t) }]}>
-                  <View style={{ padding: space(2), gap: space(1.25) }}>
+                  <View style={{ padding: space(2), gap: space(1.5), backgroundColor: colors.surface }}>
                     <Pressable onPress={() => router.push(`/txn/${t.id}`)} accessibilityRole="button" accessibilityHint="Opens it to change">
                       <CaptureLine t={t} cat={cats.get(t.categoryId ?? '')} card={cards.find((c) => c.id === t.cardId)} today={today} />
                     </Pressable>
-                    {t.source === 'sms' ? <SmsSource txnId={t.id} /> : null}
                     <Question t={t} cards={cards} hasCategory={Boolean(cats.get(t.categoryId ?? ''))} onApprove={() => approve(t)} onReject={() => reject(t)} />
                   </View>
                 </SwipeRow>
-              </Card>
-            ))}
-          </View>
-        </Section>
+              </View>
+            </Card>
+          ))}
+          <Txt variant="small" tone="faint" style={{ textAlign: 'center', fontSize: 13, paddingTop: 4 }}>
+            Tip: swipe a question right to approve, left to reject.
+          </Txt>
+        </>
       ) : null}
 
       {bills.length ? (
-        <Section title={`Bills detected · ${bills.length}`}>
+        <>
+          <SectionHead title="Bills found" note={bills.length === 1 ? '1 bill' : `${bills.length} bills`} />
           {bills.map((b) => {
             const biller = billers.find((x) => x.id === b.billerId);
             return (
-              <Card key={b.id} style={{ gap: space(1.25) }}>
-                <Row style={{ justifyContent: 'space-between' }}>
+              <Card key={b.id} style={{ gap: space(1.5) }}>
+                <Row gap={1.5}>
+                  <IconCircle name="flash-outline" hue="#D18A00" size={36} />
                   <View style={{ flex: 1 }}>
                     <Txt variant="bodyStrong">{biller?.name ?? 'Bill'}</Txt>
-                    <Txt variant="small" tone="muted">
+                    <Txt variant="small" tone="faint" style={{ fontSize: 13 }}>
                       Due {formatDay(b.dueDate)} · {relativeDay(b.dueDate, today)}
                       {b.usage ? ` · ${b.usage} ${biller?.usageUnit ?? 'units'}` : ''}
                     </Txt>
                   </View>
-                  <Money value={b.amount} variant="h3" />
+                  <Money value={b.amount} style={{ fontSize: 15 }} />
                 </Row>
                 <Row gap={1}>
-                  <Button title="Add bill" size="sm" variant="success" icon="checkmark" style={{ flex: 1 }} onPress={() => update('bills', b.id, { status: 'open' }).then(() => toast('Bill added — reminder set', { tone: 'success' }))} />
-                  <Button title="Edit" size="sm" variant="secondary" style={{ flex: 1 }} onPress={() => router.push({ pathname: '/bill/new', params: { id: b.id } })} />
-                  <Button title="Ignore" size="sm" variant="ghost" onPress={() => remove('bills', b.id)} />
+                  <Button title="Ignore" variant="secondary" onPress={() => remove('bills', b.id)} style={{ flex: 1 }} />
+                  <Button title="Edit" variant="secondary" style={{ flex: 1 }} onPress={() => router.push({ pathname: '/bill/new', params: { id: b.id } })} />
+                  <Button title="Add bill" style={{ flex: 1.4 }} onPress={() => update('bills', b.id, { status: 'open' }).then(() => toast('Bill added, reminder set', { tone: 'success' }))} />
                 </Row>
               </Card>
             );
           })}
-        </Section>
+        </>
       ) : null}
-    </Screen>
+    </HeroScreen>
   );
 }
 
 /** Section title with a short muted note on the right (the design's "Ready · 3   Read clearly"). */
 function SectionHead({ title, note }: { title: string; note: string }) {
   return (
-    <Row style={{ justifyContent: 'space-between', paddingHorizontal: 4 }}>
-      <Txt variant="h3" style={{ fontWeight: fonts.displaySemi, fontSize: 17 }}>
+    <Row style={{ justifyContent: 'space-between', alignItems: 'baseline', paddingHorizontal: 4, paddingTop: 4 }}>
+      <Txt variant="section" accessibilityRole="header">
         {title}
       </Txt>
-      <Txt variant="small" tone="muted">
+      <Txt variant="small" tone="faint" style={{ fontSize: 13 }}>
         {note}
       </Txt>
     </Row>
   );
 }
 
-function CaptureLine({ t, cat, card, today }: { t: Transaction; cat?: Category; card?: CreditCard; today: string }) {
+function CaptureLine({ t, cat, card, today, chevron }: { t: Transaction; cat?: Category; card?: CreditCard; today: string; chevron?: boolean }) {
+  const { colors } = useTheme();
   const how = t.method === 'card' ? (card?.name ?? 'Credit card') : t.method === 'upi' ? 'UPI' : t.method.charAt(0).toUpperCase() + t.method.slice(1);
   return (
     <Row gap={1.5}>
-      <IconCircle name={t.type === 'income' ? 'arrow-down' : t.type === 'transfer' ? 'swap-horizontal' : ((cat?.icon as IconName) ?? 'arrow-up')} state={t.type === 'income' ? 'income' : undefined} />
+      <IconCircle name={t.type === 'income' ? 'arrow-down' : t.type === 'transfer' ? 'swap-horizontal' : ((cat?.icon as IconName) ?? 'arrow-up')} state={t.type === 'income' ? 'income' : undefined} hue={t.type === 'expense' ? cat?.color : undefined} size={36} />
       <View style={{ flex: 1 }}>
         <Txt variant="bodyStrong" numberOfLines={1}>
           {t.payee ?? (t.type === 'income' ? 'Money received' : 'Payment')}
         </Txt>
-        <Txt variant="small" tone="muted" numberOfLines={1}>
-          {[relativeDay(isoToYMD(t.occurredAt), today), t.source === 'sms' ? 'SMS' : 'Screenshot', cat?.name, how].filter(Boolean).join(' · ')}
+        <Txt variant="small" tone="faint" numberOfLines={1} style={{ fontSize: 13 }}>
+          {[cat?.name, how, t.source === 'sms' ? 'SMS' : 'Screenshot', relativeDay(isoToYMD(t.occurredAt), today)].filter(Boolean).join(' · ')}
         </Txt>
       </View>
-      <Money value={t.type === 'expense' ? -t.amount : t.amount} variant="h3" tone={t.type === 'income' ? 'income' : 'default'} />
+      {/* Spending carries no minus sign, as everywhere else; money in is + and green. */}
+      <Money value={t.amount} tone={t.type === 'income' ? 'income' : 'default'} signed={t.type === 'income'} style={{ fontSize: 15 }} />
+      {chevron ? <Ionicons name="chevron-forward" size={14} color={colors.textFaint} /> : null}
     </Row>
   );
 }
 
 /** The one thing a capture needs from you, answered right on its card. */
 function Question({ t, cards, hasCategory, onApprove, onReject }: { t: Transaction; cards: CreditCard[]; hasCategory: boolean; onApprove: () => void; onReject: () => void }) {
+  const { colors } = useTheme();
   const flags = flagsOf(t);
   const hint = cardHintOf(t);
   const dupId = duplicateOf(t);
@@ -193,9 +228,10 @@ function Question({ t, cards, hasCategory, onApprove, onReject }: { t: Transacti
             </Txt>
           ) : null}
         </Row>
+        <Txt variant="h3" style={{ fontSize: 17 }}>Is this the same payment?</Txt>
         <Row gap={1}>
-          <Button title="Same one, discard" size="sm" variant="secondary" style={{ flex: 1 }} onPress={onReject} />
-          <Button title="Keep both" size="sm" variant="secondary" style={{ flex: 1 }} onPress={() => keepBothCaptures(t.id)} />
+          <Button title="Same, discard" variant="danger" style={{ flex: 1 }} onPress={onReject} />
+          <Button title="Keep both" variant="secondary" style={{ flex: 1 }} onPress={() => keepBothCaptures(t.id)} />
         </Row>
       </>
     );
@@ -205,12 +241,12 @@ function Question({ t, cards, hasCategory, onApprove, onReject }: { t: Transacti
     <>
       {hint ? (
         <>
-          <Row gap={1} wrap>
-            <Pill label="Which card?" tone="warn" />
+          <View style={{ gap: 4 }}>
+            <Txt variant="h3" style={{ fontSize: 17 }}>Which card was this?</Txt>
             <Txt variant="small" tone="muted">
-              Card ending {hint} isn't saved
+              Paid with a card ending ••{hint} that isn't saved yet. Your answer is remembered for next time.
             </Txt>
-          </Row>
+          </View>
           <Row gap={1} wrap>
             {cards.map((c) => (
               <Chip
@@ -224,7 +260,7 @@ function Question({ t, cards, hasCategory, onApprove, onReject }: { t: Transacti
                 }}
               />
             ))}
-            <Chip compact icon="add" label="New card" onPress={() => router.push('/card/new')} />
+            <Chip compact icon="add" label={`New card ••${hint}`} onPress={() => router.push('/card/new')} />
           </Row>
         </>
       ) : (
@@ -241,8 +277,9 @@ function Question({ t, cards, hasCategory, onApprove, onReject }: { t: Transacti
         </Row>
       )}
       <Row gap={1}>
-        <Button title="Approve" size="sm" variant="success" icon="checkmark" onPress={onApprove} style={{ flex: 1 }} disabled={Boolean(hint)} />
-        <Button title="Change" size="sm" variant="secondary" onPress={() => router.push(`/txn/${t.id}`)} style={{ flex: 1 }} />
+        <Button title="Reject" variant="secondary" onPress={onReject} style={{ flex: 1, backgroundColor: colors.expenseSoft }} />
+        {hint ? null : <Button title="Change" variant="secondary" onPress={() => router.push(`/txn/${t.id}`)} style={{ flex: 1 }} />}
+        <Button title={`Approve ${formatINR(t.amount, { decimals: 'auto' })}`} onPress={onApprove} style={{ flex: 2 }} disabled={Boolean(hint)} />
       </Row>
     </>
   );

@@ -42,7 +42,6 @@ export const toast = (message: string, opts?: Parameters<ToastState['show']>[1])
 
 export function ToastHost() {
   const { message, tone, actionLabel, onAction, id, hide } = useToast();
-  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   useEffect(() => {
     if (!message) return;
@@ -51,7 +50,8 @@ export function ToastHost() {
   }, [id, message, onAction, hide]);
   if (!message) return null;
   const icon = tone === 'success' ? 'checkmark-circle' : tone === 'error' ? 'alert-circle' : 'information-circle';
-  const iconColor = tone === 'success' ? colors.good : tone === 'error' ? colors.expense : colors.primary;
+  // Always a dark pill (navy, in both schemes), so these are the dark scheme's tones.
+  const iconColor = tone === 'success' ? '#6FCF97' : tone === 'error' ? '#FF8A80' : '#9DB4F5';
   return (
     <Animated.View
       key={id}
@@ -60,9 +60,28 @@ export function ToastHost() {
       accessibilityLiveRegion="polite"
       style={{ position: 'absolute', left: space(2), right: space(2), bottom: insets.bottom + 104, zIndex: 100 }}
     >
-      <View style={{ backgroundColor: colors.text, borderRadius: radius.md, paddingVertical: 12, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <View
+        style={{
+          minHeight: 56,
+          backgroundColor: 'rgba(17,24,43,0.94)',
+          borderRadius: 28,
+          borderWidth: 1,
+          borderColor: 'rgba(255,255,255,0.14)',
+          paddingVertical: 6,
+          paddingLeft: 18,
+          paddingRight: actionLabel && onAction ? 6 : 18,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 10,
+          shadowColor: '#0A1028',
+          shadowOpacity: 0.45,
+          shadowRadius: 16,
+          shadowOffset: { width: 0, height: 10 },
+          elevation: 8,
+        }}
+      >
         <Ionicons name={icon} size={20} color={iconColor} />
-        <Txt variant="small" style={{ flex: 1, color: colors.bg }}>
+        <Txt style={{ flex: 1, color: '#FFFFFF', fontSize: 15, lineHeight: 20, fontWeight: '500' }} numberOfLines={2}>
           {message}
         </Txt>
         {actionLabel && onAction ? (
@@ -71,10 +90,10 @@ export function ToastHost() {
               onAction();
               hide();
             }}
-            hitSlop={10}
             accessibilityRole="button"
+            style={({ pressed }) => ({ height: 44, paddingHorizontal: 16, borderRadius: 22, justifyContent: 'center', backgroundColor: pressed ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.12)' })}
           >
-            <Txt variant="bodyStrong" style={{ color: colors.primarySoft }}>
+            <Txt variant="bodyStrong" style={{ color: '#C9D8FF', fontSize: 15 }}>
               {actionLabel}
             </Txt>
           </Pressable>
