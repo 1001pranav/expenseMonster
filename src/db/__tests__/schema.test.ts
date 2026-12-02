@@ -22,8 +22,35 @@ describe('schema migrations', () => {
     expect(MIGRATIONS[0]).not.toContain('"hidden"');
   });
 
+  it('adds goals and a holding’s goal in v17, never in the tables v1 and v7 create', () => {
+    expect(MIGRATIONS[0]).not.toContain('"goals"');
+    const v7Holdings = MIGRATIONS[6].split('\n').find((l) => l.startsWith('CREATE TABLE IF NOT EXISTS "holdings"'))!;
+    expect(v7Holdings).not.toContain('"goalId"');
+    expect(MIGRATIONS[16]).toContain('CREATE TABLE IF NOT EXISTS "goals"');
+    expect(MIGRATIONS[16]).toContain('ALTER TABLE "holdings" ADD COLUMN "goalId" TEXT;');
+    expect(columnsOf('goals')).toEqual(expect.arrayContaining(['kind', 'targetAmount', 'savedSoFar', 'birthYear', 'retireAge', 'extra']));
+    expect(columnsOf('holdings')).toContain('goalId');
+  });
+
+  it('adds shares and reminders in v18, as columns added to tables that already exist', () => {
+    expect(MIGRATIONS[16]).not.toContain('goalShares');
+    expect(MIGRATIONS[16]).not.toContain('remindDay');
+    expect(MIGRATIONS[17]).toContain('ALTER TABLE "holdings" ADD COLUMN "goalShares" TEXT;');
+    expect(MIGRATIONS[17]).toContain('ALTER TABLE "goals" ADD COLUMN "remindDay" INTEGER;');
+    expect(columnsOf('holdings')).toContain('goalShares');
+    expect(columnsOf('goals')).toContain('remindDay');
+    // The goals table v17 creates has no remindDay: v18 adds it, on fresh installs too.
+    expect(MIGRATIONS[16].split('\n').find((l) => l.startsWith('CREATE TABLE IF NOT EXISTS "goals"'))).not.toContain('remindDay');
+  });
+
+  it('gives a goal from an older phone its defaults', () => {
+    expect(defaultOf('goals', 'savedSoFar')).toBe(0);
+    expect(defaultOf('goals', 'closed')).toBe(0);
+    expect(defaultOf('goals', 'targetDate')).toBeNull();
+  });
+
   it('only ever appends migrations', () => {
-    expect(MIGRATIONS).toHaveLength(16);
+    expect(MIGRATIONS).toHaveLength(18);
   });
 });
 

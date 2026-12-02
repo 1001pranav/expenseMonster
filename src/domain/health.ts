@@ -40,6 +40,17 @@ function lastCompleteMonths(today: YMD, count: number): string[] {
 }
 
 /**
+ * The complete months (up to `count`, default HEALTH_MONTHS, newest first) to average over: only months since tracking
+ * began, so a new user's income isn't averaged with months that have no entries at all. `since` is the
+ * month of the first entry, null when there are none.
+ */
+export function trackedMonths(transactions: Transaction[], today: YMD, count = HEALTH_MONTHS): { months: string[]; since: string | null } {
+  const first = transactions.filter(isLive).reduce<string | null>((a, t) => (a === null || t.occurredAt < a ? t.occurredAt : a), null);
+  const since = first ? monthKey(isoToYMD(first)) : null;
+  return { months: since ? lastCompleteMonths(today, count).filter((m) => m >= since) : [], since };
+}
+
+/**
  * Monthly EMI owed on open borrowed loans. A loan whose every EMI is paid no longer costs anything,
  * even if nobody marked it closed. Pass `today` to apply that check (needs the transactions).
  */
@@ -53,7 +64,7 @@ export function monthlyEmi(loans: Loan[], transactions: Transaction[] = [], toda
  * Money that is really earned. Repayments of money you lent are saved as income so the account
  * balance is right, but the loan going out was never spending: counting them would inflate income.
  */
-const isEarning = (t: Transaction) => !(t.type === 'income' && t.linkType === 'loan');
+export const isEarning = (t: Transaction) => !(t.type === 'income' && t.linkType === 'loan');
 
 /**
  * Rule-based financial health. Plain arithmetic with conventional thresholds, so it is exact,
@@ -64,9 +75,7 @@ export function financialHealth(input: HealthInput, today: YMD, money: (p: Paise
   // Only months since tracking began: averaging over months with no entries at all would make a
   // new user's income look a third of what it is (and their EMIs three times as heavy).
   const live = input.transactions.filter(isLive);
-  const first = live.reduce<string | null>((a, t) => (a === null || t.occurredAt < a ? t.occurredAt : a), null);
-  const since = first ? monthKey(isoToYMD(first)) : null;
-  const months = since ? lastCompleteMonths(today, HEALTH_MONTHS).filter((m) => m >= since) : [];
+  const { months, since } = trackedMonths(input.transactions, today);
   const earning = live.filter(isEarning);
   const totals = months.map((m) => monthTotals(earning, m));
   const income = totals.reduce((a, t) => a + t.income, 0);

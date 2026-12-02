@@ -22,6 +22,8 @@ const holding = (over: Partial<Holding>): Holding => ({
   maturityDate: null,
   closed: 0,
   note: null,
+  goalId: null,
+  goalShares: null,
   ...over,
 });
 const trade = (over: Partial<Trade>): Trade => ({ ...base(), holdingId: 'h', side: 'buy', tradeDate: '2025-01-10', amount: 0, amountUnknown: 0, quantity: null, unitPrice: null, charges: 0, taxes: 0, refRate: null, refSource: null, txnId: null, ...over });

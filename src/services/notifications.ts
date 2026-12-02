@@ -2,10 +2,14 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { addDays, toDate, todayYMD } from '@/domain/dates';
 import { computeDues, computeReminders } from '@/domain/dues';
+import { computeGoalReminders } from '@/domain/goalReminders';
+import { summarizeHoldings } from '@/domain/investments';
 import { getState } from '@/db/store';
 import { logFailure } from './diagnostics';
 
 const CHANNEL = 'dues';
+/** Goal reminders have their own channel: quieter than payment alerts, and mutable on their own in Android's settings. */
+const GOALS_CHANNEL = 'goals';
 const CATEGORY = 'due';
 export const ACTION_PAY = 'pay';
 export const ACTION_PAID = 'paid';
@@ -23,6 +27,13 @@ export async function configureNotifications() {
     await Notifications.setNotificationChannelAsync(CHANNEL, {
       name: 'Payment reminders',
       importance: Notifications.AndroidImportance.HIGH,
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
+    });
+  }
+  if (Platform.OS === 'android') {
+    await Notifications.setNotificationChannelAsync(GOALS_CHANNEL, {
+      name: 'Goal reminders',
+      importance: Notifications.AndroidImportance.DEFAULT,
       lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
     });
   }
@@ -95,6 +106,19 @@ export async function rescheduleAll(): Promise<number> {
     });
   }
 
+  // Goals the user asked to be reminded about. No Pay now / Mark paid buttons (no category), and the tap
+  // carries only where to go: a goal isn't a due.
+  const goalReminders = computeGoalReminders({ goals: tables.goals, summaries: summarizeHoldings(tables.holdings, tables.trades, tables.transactions), today, nowHour: now.getHours() });
+  for (const r of goalReminders) {
+    const at = toDate(r.date, r.hour);
+    if (at.getTime() <= now.getTime()) continue;
+    await Notifications.scheduleNotificationAsync({
+      identifier: r.id,
+      content: { title: r.title, body: r.body, data: { href: r.href } },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: GOALS_CHANNEL },
+    });
+  }
+
   const pending = tables.transactions.filter((t) => t.status === 'pending').length + tables.bills.filter((b) => b.status === 'draft').length;
   if (settings.reviewNudge && pending > 0) {
     const at = toDate(now.getHours() >= 21 ? addDays(today, 1) : today, 21);
@@ -104,7 +128,7 @@ export async function rescheduleAll(): Promise<number> {
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: CHANNEL },
     });
   }
-  return reminders.length;
+  return reminders.length + goalReminders.length;
 }
 
 export async function snooze(request: Notifications.NotificationRequest) {

@@ -1,4 +1,5 @@
-import type { BaseRow, Bill, Biller, CategoryRule, CreditCard, Transaction } from '../types';
+import type { HoldingSummary } from '../investments';
+import type { BaseRow, Bill, Biller, CategoryRule, CreditCard, Goal, Holding, Loan, Policy, Transaction } from '../types';
 
 let n = 0;
 export const base = (over: Partial<BaseRow> = {}): BaseRow => ({
@@ -106,5 +107,109 @@ export const rule = (over: Partial<CategoryRule> = {}): CategoryRule => ({
   accountId: null,
   rename: null,
   learned: 1,
+  ...over,
+});
+
+export const goal = (over: Partial<Goal> = {}): Goal => ({
+  ...base({ id: 'g1' }),
+  kind: 'education',
+  name: 'School fees',
+  memberId: null,
+  targetAmount: 10_00_000_00,
+  targetDate: '2036-12-01',
+  inflationPa: null,
+  returnPa: null,
+  stepUpPa: null,
+  savedSoFar: 0,
+  monthlySaving: null,
+  closed: 0,
+  note: null,
+  birthYear: null,
+  retireAge: null,
+  planToAge: null,
+  monthlyNeed: null,
+  returnPostPa: null,
+  pensionMonthly: null,
+  remindDay: null,
+  ...over,
+});
+
+/** A mutual fund held for goal g1. */
+export const goalHolding = (over: Partial<Holding> = {}): Holding => ({
+  ...base(),
+  assetClass: 'mf',
+  form: 'sip',
+  fundType: 'equity',
+  name: 'Flexi cap',
+  symbol: null,
+  unit: 'unit',
+  purity: null,
+  memberId: null,
+  priceNow: null,
+  priceAsOf: null,
+  priceSource: null,
+  faceValue: null,
+  couponRate: null,
+  maturityDate: null,
+  closed: 0,
+  note: null,
+  goalId: 'g1',
+  goalShares: null,
+  ...over,
+});
+
+/** A priced holding: ₹1,00,000 paid, worth ₹1,20,000. */
+export const goalSummary = (h: Partial<Holding> = {}, s: Partial<HoldingSummary> = {}): HoldingSummary => ({
+  holding: goalHolding(h),
+  invested: 1_00_000_00,
+  costComplete: true,
+  costs: 0,
+  quantity: 100_000,
+  quantityComplete: true,
+  value: 1_20_000_00,
+  realised: [],
+  soldOut: false,
+  trades: [],
+  ...s,
+});
+
+export const policy = (over: Partial<Policy> = {}): Policy => ({
+  ...base(),
+  type: 'term',
+  insurer: 'Acme Life',
+  policyNo: null,
+  name: 'Term plan',
+  sumAssured: 1_00_00_000_00,
+  premium: 12_000_00,
+  frequency: 'yearly',
+  nextDueDate: '2027-03-01',
+  endDate: null,
+  coveredMemberIds: null,
+  nominee: null,
+  autopay: 0,
+  active: 1,
+  ...over,
+});
+
+export const loan = (over: Partial<Loan> = {}): Loan => ({
+  ...base(),
+  name: 'Home loan',
+  direction: 'borrowed',
+  kind: 'home',
+  lender: 'SBI',
+  memberId: null,
+  principal: 20_00_000_00,
+  ratePa: 8.5,
+  interestType: 'reducing',
+  tenureMonths: 240,
+  firstEmiDate: '2024-01-05',
+  emi: 17_356_00,
+  paidBeforeTracking: 0,
+  closed: 0,
+  upiId: null,
+  note: null,
+  cardId: null,
+  sourceTxnId: null,
+  processingFee: 0,
   ...over,
 });

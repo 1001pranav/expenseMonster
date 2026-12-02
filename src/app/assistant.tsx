@@ -28,7 +28,7 @@ const TOOL_LINKS: Record<string, { label: string; href: string }> = {
   find_transactions: { label: 'Activity', href: '/activity' },
 };
 
-const SUGGESTIONS = ['How is my financial health?', 'Where did my money go this month?', 'What is due in the next two weeks?', 'How much did we spend on food last month?', 'How much is left on my loans?'];
+const SUGGESTIONS = ['How is my financial health?', 'Where did my money go this month?', 'What is due in the next two weeks?', 'How much did we spend on food last month?', 'How much is left on my loans?', 'How much do I need to retire?', 'How are my goals going?', 'What are my biggest financial risks?'];
 
 export default function Assistant() {
   const { colors } = useTheme();
