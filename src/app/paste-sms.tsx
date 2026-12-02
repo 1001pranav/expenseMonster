@@ -94,10 +94,11 @@ export default function PasteSms() {
       back
       footer={
         payment ? (
-          <Row gap={1}>
-            <Button title="Change first" variant="secondary" size="lg" style={{ flex: 1 }} disabled={busy} onPress={changeFirst} />
-            <Button title={`Save ${formatINR(payment.amount, { decimals: 'auto' })}`} icon="checkmark" size="lg" style={{ flex: 1.4 }} loading={busy} onPress={save} />
-          </Row>
+          // Stacked: side by side, "Save ₹12,345.50" is cut off at large text sizes.
+          <View style={{ gap: 8 }}>
+            <Button title={`Save ${formatINR(payment.amount, { decimals: 'auto' })}`} icon="checkmark" size="lg" loading={busy} onPress={save} />
+            <Button title="Change first" variant="secondary" size="lg" disabled={busy} onPress={changeFirst} />
+          </View>
         ) : parsed ? (
           <Button title="Read message" icon="sparkles" size="lg" loading={busy} onPress={changeFirst} />
         ) : undefined

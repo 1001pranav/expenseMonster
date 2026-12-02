@@ -228,8 +228,10 @@ export default function Review() {
                 <Row gap={1}>
                   {h.decision !== 'merge' ? <Button title="Merge all" size="sm" variant="success" onPress={() => act(() => decideRule(h.id, 'merge'), 'Merged on every phone')} style={{ flex: 1 }} /> : null}
                   {h.decision !== 'discard' ? <Button title="Discard all" size="sm" variant="secondary" onPress={() => act(() => decideRule(h.id, 'discard'), 'Discarded')} style={{ flex: 1 }} /> : null}
-                  <Button title="Remove" size="sm" variant="ghost" onPress={() => act(() => removeRule(h.id))} />
                 </Row>
+              ) : null}
+              {head ? (
+                <Button title="Remove" size="sm" variant="ghost" onPress={() => act(() => removeRule(h.id))} style={{ alignSelf: 'flex-start' }} />
               ) : null}
             </Card>
           ))}
