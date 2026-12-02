@@ -7,10 +7,10 @@ import { lessonHref } from '@/domain/lessons';
 import { GOAL_STATUS, goalMeta, goalWorth, planGoal, retirementInputOf } from '@/domain/goals';
 import { planRetirement } from '@/domain/retirement';
 import { useHoldingSummaries, useMembers, useSelfId, useTable, useToday } from '@/data/hooks';
-import { Button, EmptyState, List, ListRow, Pill, ProgressBar, Section, Txt, useMoneyText, type IconName } from '@/ui/components/core';
+import { Card, EmptyState, List, ListRow, Pill, ProgressBar, Row, Section, Txt, useMoneyText, type IconName } from '@/ui/components/core';
 import { HealthRows } from '@/ui/components/HealthRows';
-import { Screen } from '@/ui/components/Screen';
-import { useTheme } from '@/ui/theme';
+import { GlassButton, HeroCard, HeroScreen, ON_HERO, ON_HERO_MUTED } from '@/ui/components/Screen';
+import { fonts, useTheme } from '@/ui/theme';
 
 /** What the household is saving for: retirement, goals with a date, and the safety net underneath them. */
 export default function Goals() {
@@ -43,6 +43,7 @@ export default function Goals() {
       <ListRow
         key={g.id}
         icon={meta.icon as IconName}
+        iconHue={plan?.status === 'late' ? undefined : '#2457D6'}
         title={g.name}
         subtitle={
           <View style={{ gap: 6 }}>
@@ -60,7 +61,45 @@ export default function Goals() {
   };
 
   return (
-    <Screen title="Goals" subtitle="What you’re saving for" back footer={<Button title="Add a goal" icon="add" size="lg" onPress={() => router.push('/goals/new')} />}>
+    <HeroScreen
+      title="Goals"
+      subtitle="What you’re saving for"
+      back
+      tabBar={false}
+      right={<GlassButton icon="add" label="Add a goal" onPress={() => router.push('/goals/new')} />}
+      hero={
+        <HeroCard onPress={() => router.push('/risks')} label="Your safety net. See all risks" style={{ gap: 12 }}>
+          <Txt variant="section" style={{ color: ON_HERO }}>
+            Your safety net
+          </Txt>
+          <Row gap={1.5} style={{ alignItems: 'flex-start' }}>
+            {safety.map((m) => (
+              <View key={m.key} style={{ flex: 1, gap: 4, minWidth: 0 }}>
+                <Txt style={{ color: ON_HERO, fontSize: 20, lineHeight: 25, fontWeight: fonts.semibold }} numberOfLines={1} adjustsFontSizeToFit>
+                  {m.value}
+                </Txt>
+                <Txt style={{ color: ON_HERO_MUTED, fontSize: 13, lineHeight: 18 }} numberOfLines={2}>
+                  {m.label}
+                </Txt>
+                {m.status !== 'unknown' ? (
+                  <View style={{ alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10, backgroundColor: HERO_STATUS[m.status][0] }}>
+                    <Txt style={{ color: HERO_STATUS[m.status][1], fontSize: 12, lineHeight: 16, fontWeight: fonts.semibold }}>{HERO_STATUS[m.status][2]}</Txt>
+                  </View>
+                ) : null}
+              </View>
+            ))}
+          </Row>
+        </HeroCard>
+      }
+    >
+      <Section title="Saving for">
+        {open.length ? (
+          <List>{open.map(goalRow)}</List>
+        ) : (
+          <EmptyState icon="flag-outline" title="Nothing to save for yet" body="A child’s fees, a home, a trip, or an emergency fund. Say what it costs and when, and see what it takes each month." action="Add a goal" onAction={() => router.push('/goals/new')} />
+        )}
+      </Section>
+
       <Section title="Retirement">
         <List>
           {retirement.map((g) => {
@@ -84,20 +123,13 @@ export default function Goals() {
         </List>
       </Section>
 
-      <Section title="Goals">
-        {open.length ? (
-          <List>{open.map(goalRow)}</List>
-        ) : (
-          <EmptyState icon="flag-outline" title="Nothing to save for yet" body="A child’s fees, a home, a trip, or an emergency fund. Say what it costs and when, and see what it takes each month." action="Add a goal" onAction={() => router.push('/goals/new')} />
-        )}
-      </Section>
-
-      <Section title="Your safety net">
-        <HealthRows metrics={safety} />
-        <Txt variant="small" tone="faint">
-          Rules of thumb from your own entries, not advice. Add an emergency fund goal and your insurance policies and these fill in.
+      <Section title="What the safety net means">
+        <Card>
+          <HealthRows metrics={safety} />
+        </Card>
+        <Txt variant="small" tone="faint" style={{ textAlign: 'center', fontSize: 13 }}>
+          Rules of thumb from your own entries, not advice. Estimates; every rate can be changed.
         </Txt>
-        <Button title="See all risks" icon="shield-outline" size="sm" variant="secondary" onPress={() => router.push('/risks')} />
       </Section>
 
       <Section title="Learn">
@@ -112,6 +144,13 @@ export default function Goals() {
           {showDone ? <List>{done.map(goalRow)}</List> : null}
         </Section>
       ) : null}
-    </Screen>
+    </HeroScreen>
   );
 }
+
+/** Status words on the navy, in light tints that keep 4.5:1. */
+const HERO_STATUS = {
+  good: ['rgba(111,207,151,0.22)', '#A7F0C6', 'Good'],
+  watch: ['rgba(240,184,96,0.24)', '#FFD58C', 'Watch'],
+  risk: ['rgba(255,138,128,0.24)', '#FFB4AB', 'At risk'],
+} as const;
