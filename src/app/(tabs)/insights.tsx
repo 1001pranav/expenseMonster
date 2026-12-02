@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { spendByCategory } from '@/domain/budget';
 import { buildCardLedger } from '@/domain/creditCard';
@@ -11,10 +11,10 @@ import { financialHealth } from '@/domain/health';
 import { comparableChange, monthTotals, monthlySeries } from '@/domain/transactions';
 import { useCategoryMap, useConfirmed, usePayday, useTable, useToday } from '@/data/hooks';
 import { Bars, HeatCalendar, LineChart, RankedBars, type Slice } from '@/ui/components/charts';
-import { IconButton, Money, Row, Section, Txt, useMoneyText } from '@/ui/components/core';
+import { Card, IconButton, Money, Row, Txt, useMoneyText } from '@/ui/components/core';
 import { Segmented } from '@/ui/components/forms';
 import { TaxBody } from '../tax';
-import { Screen } from '@/ui/components/Screen';
+import { GlassButton, HeroCard, HeroScreen, HeroTabs, ON_HERO, ON_HERO_MUTED } from '@/ui/components/Screen';
 import { fonts, space, useTheme } from '@/ui/theme';
 
 type Range = 'month' | 'quarter' | 'year';
@@ -31,6 +31,7 @@ export default function Insights() {
   const loans = useTable('loans');
   const allTxns = useTable('transactions');
   const payday = usePayday();
+  const [why, setWhy] = useState(false);
   const health = useMemo(() => financialHealth({ transactions: allTxns, loans, cards, cardOverrides: overrides, budgets, payday }, today, money), [allTxns, loans, cards, overrides, budgets, payday, today, money]);
   const [range, setRange] = useState<Range>('month');
   const [month, setMonth] = useState(monthKey(today));
@@ -148,7 +149,53 @@ export default function Insights() {
   })();
 
   return (
-    <Screen title="Insights" large tabBar right={<IconButton name="sparkles" label="Ask the assistant" onPress={() => router.push('/assistant')} />}>
+    <HeroScreen
+      title="Activity"
+      right={<GlassButton icon="sparkles" text="Ask" label="Ask the assistant" onPress={() => router.push('/assistant')} />}
+      hero={
+        <>
+          <HeroTabs
+            value="insights"
+            onChange={(v) => v === 'list' && router.navigate('/activity')}
+            options={[
+              { value: 'list', label: 'Transactions' },
+              { value: 'insights', label: 'Insights' },
+            ]}
+          />
+          <HeroCard onPress={() => setWhy((v) => !v)} label={why ? 'Am I in good shape? Hide the reasons' : 'Am I in good shape? Show the reasons'} style={{ paddingVertical: 18, gap: 4 }}>
+            <Txt variant="section" style={{ color: ON_HERO }}>
+              Am I in good shape?
+            </Txt>
+            <Txt style={{ color: ON_HERO_MUTED, fontSize: 13, lineHeight: 18 }}>{why ? 'From your own entries. Tap to hide the reasons' : 'From your own entries. Tap to see why'}</Txt>
+            <View style={{ marginTop: 8 }}>
+              {health.map((m, i) => (
+                <View key={m.key} style={{ paddingVertical: 10, gap: 4, borderTopWidth: i ? 1 : 0, borderTopColor: 'rgba(255,255,255,0.14)' }}>
+                  <Row gap={1.25}>
+                    <Txt style={{ flex: 1, color: ON_HERO, fontSize: 15, lineHeight: 20 }} numberOfLines={1}>
+                      {m.label}
+                    </Txt>
+                    {m.status === 'unknown' ? (
+                      <Txt style={{ color: ON_HERO_MUTED, fontSize: 13 }}>Not enough yet</Txt>
+                    ) : (
+                      <>
+                        <Txt style={{ color: ON_HERO, fontSize: 15, lineHeight: 20, fontWeight: fonts.semibold, fontVariant: ['tabular-nums'] }} numberOfLines={1}>
+                          {m.value}
+                        </Txt>
+                        {/* The word, not only its colour, says how it's going. */}
+                        <View style={{ paddingHorizontal: 10, paddingVertical: 2, borderRadius: 10, backgroundColor: HERO_STATUS[m.status][0] }}>
+                          <Txt style={{ color: HERO_STATUS[m.status][1], fontSize: 12, lineHeight: 16, fontWeight: fonts.semibold }}>{HERO_STATUS[m.status][2]}</Txt>
+                        </View>
+                      </>
+                    )}
+                  </Row>
+                  {why ? <Txt style={{ color: ON_HERO_MUTED, fontSize: 13, lineHeight: 18 }}>{m.reason}</Txt> : null}
+                </View>
+              ))}
+            </View>
+          </HeroCard>
+        </>
+      }
+    >
       <Segmented
         value={view}
         onChange={setView}
@@ -159,35 +206,9 @@ export default function Insights() {
       />
       {view === 'tax' ? <TaxBody /> : (
         <>
-          <Section title="Am I in good shape?">
-          <View style={{ gap: space(1.5) }}>
-            {health.map((m) => (
-              <Row key={m.key} gap={1.25} style={{ alignItems: 'flex-start' }}>
-                <View style={{ width: 10, height: 10, borderRadius: 5, marginTop: 6, backgroundColor: { good: colors.good, watch: colors.warn, risk: colors.expense, unknown: colors.border }[m.status] }} />
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Row gap={1} style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
-                    <Txt variant="bodyStrong" style={{ flexShrink: 1 }}>
-                      {m.label}
-                      {m.status === 'unknown' ? '' : `: ${m.value}`}
-                    </Txt>
-                    {/* The word, not only the dot's colour, says how it's going. */}
-                    {m.status === 'unknown' ? null : (
-                      <Txt variant="caption" tone={m.status === 'good' ? 'good' : m.status === 'watch' ? 'warn' : 'expense'} style={{ fontWeight: fonts.semibold }}>
-                        {m.status === 'good' ? 'Good' : m.status === 'watch' ? 'Watch' : 'At risk'}
-                      </Txt>
-                    )}
-                  </Row>
-                  <Txt variant="small" tone="muted">
-                    {m.reason}
-                  </Txt>
-                </View>
-              </Row>
-            ))}
-          </View>
-          </Section>
 
           {mom.length ? (
-            <Section title="Am I spending more than before?">
+            <Panel title="Am I spending more than before?">
               <View style={{ gap: space(1.5) }}>
                 {momLine ? <Txt variant="small" tone="muted">{momLine}</Txt> : null}
                 {/* Invested (net of sales) as a second bar once there is any: money set aside, not spent. */}
@@ -266,7 +287,7 @@ export default function Insights() {
                   Change is against the month before; the current month is compared with the same days of last month.
                 </Txt>
               </View>
-            </Section>
+            </Panel>
           ) : null}
 
           <Segmented
@@ -284,25 +305,25 @@ export default function Insights() {
             <IconButton name="chevron-forward" label="Next month" disabled={month >= monthKey(today)} onPress={() => setMonth(monthKey(addMonths(`${month}-01`, 1)))} />
           </Row>
 
-          <Section title={range === 'month' ? `Where did my money go in ${formatMonth(month)}?` : 'Where did my money go?'}>
+          <Panel title={range === 'month' ? `Where did my money go in ${formatMonth(month)}?` : 'Where did my money go?'}>
             <View style={{ gap: space(1.5) }}>
               <Txt variant="small" tone="muted">
                 {takeaway}
               </Txt>
               {slices.length ? <RankedBars slices={slices} onSelect={(k) => router.push({ pathname: '/activity', params: { category: k } })} /> : null}
             </View>
-          </Section>
+          </Panel>
 
-          <Section title="Am I keeping more each month?">
+          <Panel title="Am I keeping more each month?">
             <View style={{ gap: space(1) }}>
               <Txt variant="small" tone="muted">
                 {savingsLine}
               </Txt>
               <LineChart points={savings} labels={mom.map((s) => formatMonth(s.month))} color={colors.good} />
             </View>
-          </Section>
+          </Panel>
 
-          <Section title={`Which days cost the most in ${formatMonth(month)}?`}>
+          <Panel title={`Which days cost the most in ${formatMonth(month)}?`}>
             <View style={{ gap: space(1) }}>
               {topDay ? (
                 <Txt variant="small" tone="muted">
@@ -311,10 +332,10 @@ export default function Insights() {
               ) : null}
               <HeatCalendar days={heat} />
             </View>
-          </Section>
+          </Panel>
 
           {cardSpend.some((c) => c.spend) ? (
-            <Section title="Which card do I use most?">
+            <Panel title="Which card do I use most?">
               <View style={{ gap: space(1) }}>
                 {topCard?.spend ? (
                   <Txt variant="small" tone="muted">
@@ -323,11 +344,11 @@ export default function Insights() {
                 ) : null}
                 <Bars data={cardSpend.map((c) => ({ key: c.card.id, label: c.card.name.split(' ')[0], values: [c.spend] }))} colors={[colors.primary]} height={130} />
               </View>
-            </Section>
+            </Panel>
           ) : null}
 
           {debt ? (
-            <Section title="When will my loans be paid off?">
+            <Panel title="When will my loans be paid off?">
               <View style={{ gap: space(1) }}>
                 <Txt variant="small" tone="muted">
                   {debtFree >= 0
@@ -336,10 +357,39 @@ export default function Insights() {
                 </Txt>
                 <LineChart points={debt.points} labels={debt.labels} color={colors.primary} />
               </View>
-            </Section>
+            </Panel>
           ) : null}
         </>
       )}
-    </Screen>
+    </HeroScreen>
+  );
+}
+
+/** Status words on the navy, in light tints that keep 4.5:1 there. */
+const HERO_STATUS = {
+  good: ['rgba(111,207,151,0.22)', '#A7F0C6', 'Good'],
+  watch: ['rgba(240,184,96,0.24)', '#FFD58C', 'Watch'],
+  risk: ['rgba(255,138,128,0.24)', '#FFB4AB', 'At risk'],
+} as const;
+
+/** One question per white card, its title inside it (D-Insights). */
+function Panel({ title, action, onAction, children }: { title: string; action?: string; onAction?: () => void; children: ReactNode }) {
+  const { colors } = useTheme();
+  return (
+    <Card style={{ gap: 12 }}>
+      <Row gap={1} style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <Txt variant="h3" accessibilityRole="header" style={{ flex: 1, fontSize: 17, lineHeight: 22 }}>
+          {title}
+        </Txt>
+        {action ? (
+          <Pressable onPress={onAction} hitSlop={10} accessibilityRole="button" style={{ minHeight: 32, justifyContent: 'center' }}>
+            <Txt variant="small" style={{ color: colors.primary, fontWeight: fonts.semibold }}>
+              {action}
+            </Txt>
+          </Pressable>
+        ) : null}
+      </Row>
+      {children}
+    </Card>
   );
 }

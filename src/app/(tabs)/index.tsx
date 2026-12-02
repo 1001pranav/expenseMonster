@@ -11,13 +11,15 @@ import { saveSettings } from '@/db/repo';
 import { useStore } from '@/db/store';
 import { useCategoryMap, useConfirmed, useCycle, useDues, useMembers, usePending, useSelfId, useTable, useToday } from '@/data/hooks';
 import { Ionicons } from '@expo/vector-icons';
-import { IconButton, IconCircle, Money, ProgressBar, Row, Txt, useMoneyText, type IconName } from '@/ui/components/core';
+import { Card, IconButton, IconCircle, List, Money, ProgressBar, Row, Txt, useMoneyText, type IconName } from '@/ui/components/core';
+import { formatINR, spokenINR } from '@/domain/money';
 import { smsCaptureAvailable } from '@/services/smsInbox';
 import { DueRow, TxnRow, openPay } from '@/ui/components/rows';
-import { Screen } from '@/ui/components/Screen';
+import { GlassButton, HeroCard, HeroScreen, ON_HERO, ON_HERO_MUTED } from '@/ui/components/Screen';
 import { useSmsRefresh } from '@/ui/hooks/useSmsRefresh';
-import { fonts, space, useTheme, type Colors } from '@/ui/theme';
+import { fonts, radius, space, useTheme, type Colors } from '@/ui/theme';
 
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 export default function Home() {
@@ -71,7 +73,6 @@ export default function Home() {
   const safe = budgetTotal
     ? safeToSpend({ budget: budgetTotal, spentBeforeToday: totals.expense - todays.expense, spentToday: todays.expense, committed: committedDues(dues, cycle.end), daysLeft })
     : null;
-  const monthRatio = budgetTotal ? totals.expense / budgetTotal : 0;
 
   const setup = [
     { label: 'Record your first expense', done: all.length > 0, href: '/quick-add' },
@@ -85,195 +86,197 @@ export default function Home() {
   const initial = (me?.name ?? household).trim().charAt(0).toUpperCase() || '?';
   const payments = todays.payments ? (todays.payments === 1 ? '1 payment' : `${todays.payments} payments`) : 'Nothing spent yet';
 
+  const committed = committedDues(dues, cycle.end);
+  const leftToSpend = budgetTotal ? Math.max(0, budgetTotal - totals.expense - committed) : 0;
+  const moreDues = upcoming.length - shown.length;
+  const { y: ty, m: tm, d: td } = parts(today);
+  const dateLine = `${WEEKDAYS[new Date(ty, tm - 1, td).getDay()]}, ${td} ${MONTH_NAMES[tm - 1]}`;
+  const heroAmount = safe ? Math.abs(safe.left) : Math.max(0, todays.expense);
+
   return (
-    <Screen
-      tabBar
+    <HeroScreen
+      title="Today"
+      subtitle={dateLine}
       onRefresh={sms.onRefresh}
       refreshing={sms.refreshing}
-      header={
-        <Row style={{ paddingHorizontal: space(2), paddingTop: space(1), gap: space(1) }}>
-          <Pressable
-            onPress={() => router.push('/hub')}
-            accessibilityRole="button"
-            accessibilityLabel={`You and ${household}`}
-            hitSlop={4}
-            style={{ width: 40, height: 40, borderRadius: 20, borderWidth: 1.5, borderColor: colors.text, alignItems: 'center', justifyContent: 'center' }}
-          >
-            <Txt style={{ fontWeight: fonts.semibold, fontSize: 15 }}>{initial}</Txt>
-          </Pressable>
-          <Txt variant="h3" style={{ flex: 1, fontSize: 17 }}>
-            {monthName}
-          </Txt>
-          <IconButton name={settings.hideAmounts ? 'eye-off-outline' : 'eye-outline'} label={settings.hideAmounts ? 'Show amounts' : 'Hide amounts'} onPress={() => saveSettings({ hideAmounts: !settings.hideAmounts })} />
-        </Row>
+      left={<GlassButton text={initial} label={`You and ${household}`} onPress={() => router.push('/hub')} />}
+      right={<GlassButton icon={settings.hideAmounts ? 'eye-off-outline' : 'eye-outline'} label={settings.hideAmounts ? 'Show amounts' : 'Hide amounts'} onPress={() => saveSettings({ hideAmounts: !settings.hideAmounts })} />}
+      hero={
+        // The one answer Home exists for: am I okay today? Everything else is below it.
+        <HeroCard onPress={() => router.push({ pathname: '/activity', params: { day: today } })} label={safe ? 'Safe to spend today, see today’s entries' : 'Spent today, see today’s entries'}>
+          <Txt style={{ color: ON_HERO_MUTED, fontSize: 15, lineHeight: 20, fontWeight: fonts.medium }}>{safe ? (safe.left < 0 ? 'Over today’s budget by' : 'Safe to spend today') : 'Spent today'}</Txt>
+          <HeroFigure value={heroAmount} hidden={settings.hideAmounts} />
+          {safe ? (
+            <>
+              <View style={{ marginTop: 10 }}>
+                <ProgressBar value={safe.allowance ? todays.expense / safe.allowance : 1} height={6} trackColor="rgba(255,255,255,0.22)" color={safe.state === 'over' ? '#FF9B8F' : safe.state === 'close' ? '#FFD58C' : '#FFFFFF'} />
+              </View>
+              <StatusLine safe={safe} spent={todays.expense} payments={payments} money={money} monthName={monthName} />
+            </>
+          ) : (
+            <Txt variant="small" style={{ color: ON_HERO_MUTED }}>
+              {payments} · set a monthly budget to see what’s safe to spend
+            </Txt>
+          )}
+        </HeroCard>
       }
     >
-      {/* The one answer Home exists for: am I okay today? Everything else is below it. */}
-      <Pressable onPress={() => router.push({ pathname: '/activity', params: { day: today } })} accessibilityRole="button" style={{ gap: space(0.75), paddingHorizontal: 4 }}>
-        {safe ? (
+      <Card style={{ gap: 14 }}>
+        <Row style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
+          <Txt variant="h3" style={{ fontSize: 17 }} numberOfLines={1}>
+            {periodName}
+          </Txt>
+          <Txt variant="small" tone="faint" style={{ fontSize: 13 }}>
+            {daysLeft === 1 ? 'Last day' : `${daysLeft} days left`}
+          </Txt>
+        </Row>
+        {budgetTotal ? (
           <>
-            <Txt tone="muted">{safe.left < 0 ? 'Over today’s budget by' : 'Safe to spend today'}</Txt>
-            <Money value={Math.abs(safe.left)} variant="display" decimals="never" fit="narrow" tone={safe.state === 'over' ? 'expense' : 'default'} />
-            <ProgressBar value={safe.allowance ? todays.expense / safe.allowance : 1} height={6} color={safe.state === 'over' ? colors.expense : safe.state === 'close' ? colors.warn : colors.primary} />
-            <StatusLine safe={safe} spent={todays.expense} payments={payments} money={money} colors={colors} monthName={monthName} />
+            <MonthBar budget={budgetTotal} spent={totals.expense} due={committed} colors={colors} />
+            <Row gap={1.5} style={{ alignItems: 'flex-start' }}>
+              <MonthStat label="Spent" dot={totals.expense > budgetTotal ? colors.expense : colors.primary} value={totals.expense} />
+              <MonthStat label="Still due" dot={colors.primary} faded value={committed} />
+              <MonthStat label="Left to spend" dot={colors.chartTrack} outline value={leftToSpend} />
+            </Row>
+            <Txt variant="small" tone="faint" style={{ fontSize: 13 }}>
+              Budget {money(budgetTotal, { decimals: 'never' })}
+              {totals.income ? ` · ${money(totals.income, { decimals: 'never' })} came in` : ''}
+              {week.change !== null && Math.abs(week.change) >= 0.01 ? ` · this week ${Math.min(999, Math.abs(Math.round(week.change * 100)))}% ${week.change > 0 ? 'more' : 'less'} than last` : ''}
+            </Txt>
           </>
         ) : (
           <>
-            <Txt tone="muted">Spent today</Txt>
-            <Money value={Math.max(0, todays.expense)} variant="display" decimals="never" fit="narrow" />
-            <Txt variant="small" tone="muted">
-              {payments}
-            </Txt>
-          </>
-        )}
-      </Pressable>
-
-      <View style={{ gap: space(1.5) }}>
-        <Divider colors={colors} />
-        <Row gap={1} style={{ paddingHorizontal: 4, alignItems: 'baseline' }}>
-          <Txt tone="muted" style={{ flex: 1 }}>
-            This week
-          </Txt>
-          <Money value={week.spent} variant="body" decimals="never" style={{ fontWeight: fonts.medium }} />
-          {week.change !== null && Math.abs(week.change) >= 0.01 ? (
-            <Row gap={0.25} style={{ alignItems: 'center' }}>
-              <Ionicons name={week.change > 0 ? 'arrow-up' : 'arrow-down'} size={12} color={week.change > 0 ? colors.warnText : colors.textMuted} />
-              <Txt variant="caption" style={{ color: week.change > 0 ? colors.warnText : colors.textMuted }}>
-                {Math.min(999, Math.abs(Math.round(week.change * 100)))}% vs last week
-              </Txt>
+            <Row gap={1.5}>
+              <MonthStat label="Spent" dot={colors.primary} value={totals.expense} />
+              <MonthStat label="Still due" dot={colors.primary} faded value={committed} />
+              <MonthStat label="Came in" dot={colors.income} value={totals.income} />
             </Row>
-          ) : null}
-        </Row>
-        <View style={{ gap: space(1), paddingHorizontal: 4 }}>
-          <Row gap={1} style={{ alignItems: 'baseline' }}>
-            <Txt tone="muted" style={{ flex: 1 }} numberOfLines={1}>
-              {periodName}
-            </Txt>
-            <Txt style={{ fontWeight: fonts.medium, fontVariant: ['tabular-nums'] }}>
-              {money(totals.expense, { decimals: 'never' })}
-              {budgetTotal ? <Txt tone="faint">{` of ${money(budgetTotal, { decimals: 'never' })}`}</Txt> : null}
-            </Txt>
-          </Row>
-          {budgetTotal ? (
-            <Row gap={1.25} style={{ alignItems: 'center' }}>
-              <View style={{ flex: 1 }}>
-                <ProgressBar value={monthRatio} height={4} color={monthRatio >= 1 ? colors.expense : monthRatio >= 0.85 ? colors.warn : colors.primary} />
-              </View>
-              <Txt variant="caption" tone={monthRatio >= 1 ? 'expense' : 'faint'}>
-                {monthRatio >= 1 ? 'Over budget' : `${Math.round(monthRatio * 100)}%`} · {daysLeft === 1 ? 'last day' : `${daysLeft} days left`}
-              </Txt>
-            </Row>
-          ) : (
             <Pressable onPress={() => router.push({ pathname: '/dues', params: { view: 'budgets' } })} accessibilityRole="button" hitSlop={8} style={{ alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' }}>
-              <Txt variant="small" style={{ color: colors.primary, fontWeight: fonts.semibold }}>
+              <Txt variant="small" tone="primary" style={{ fontWeight: fonts.semibold }}>
                 Set a monthly budget to see what’s safe to spend
               </Txt>
             </Pressable>
-          )}
-          {totals.income ? (
-            <Txt variant="small" tone="muted">
-              <Txt variant="small" tone="income" style={{ fontWeight: fonts.semibold }}>{`+${money(totals.income, { decimals: 'never' })}`}</Txt> came in {calendar ? 'this month' : 'since payday'}
-            </Txt>
-          ) : null}
-        </View>
-        <Divider colors={colors} />
-      </View>
+          </>
+        )}
+      </Card>
 
-      <View style={{ gap: space(0.5) }}>
-        <SectionHead
-          title={dueTotal ? `Next 15 days · ${money(dueTotal, { decimals: 'never' })} due` : 'Next 15 days'}
-          action={lateCount ? `${lateCount} late` : 'See all'}
-          actionTone={lateCount ? 'expense' : 'primary'}
-          onAction={() => router.push('/dues')}
-        />
-        {shown.length ? (
-          shown.map((x) => <DueRow key={x.key} d={x} today={today} onPay={() => openPay(x)} />)
-        ) : (
-          <Row gap={1.5} style={{ paddingHorizontal: 4, paddingVertical: space(1) }}>
-            <IconCircle name="checkmark-done" state="good" />
+      <SectionHead title="Next 15 days" right={dueTotal ? money(dueTotal, { decimals: 'never' }) : undefined} />
+      {shown.length ? (
+        <List>
+          {shown.map((x) => (
+            <DueRow key={x.key} d={x} today={today} onPay={() => openPay(x)} />
+          ))}
+          <FooterLink label={moreDues > 0 ? `See all dues · ${moreDues} more` : lateCount ? `See all dues · ${lateCount} late` : 'See all dues'} onPress={() => router.push('/dues')} />
+        </List>
+      ) : (
+        <Card>
+          <Row gap={1.5}>
+            <IconCircle name="checkmark-done" state="good" size={36} />
             <Txt tone="muted" style={{ flex: 1 }}>
               Nothing due in the next 15 days.
             </Txt>
           </Row>
-        )}
-      </View>
-
-      {reviewCount || offerSms || showSetup ? (
-        <View>
-          <Divider colors={colors} />
-          {reviewCount ? (
-            <AttentionRow
-              icon={fromSms.length === reviewCount ? 'chatbubble-ellipses-outline' : 'scan-outline'}
-              state="warn"
-              title={fromSms.length === reviewCount ? `${reviewCount} from bank SMS to check` : reviewCount === 1 ? '1 capture to check' : `${reviewCount} captures to check`}
-              subtitle={fromSms.length === reviewCount && smsReady ? `${smsReady} read clearly · ${reviewCount - smsReady} need a look` : undefined}
-              action="Review"
-              onPress={() => router.push('/review')}
-            />
-          ) : null}
-          {offerSms ? (
-            <AttentionRow
-              icon="chatbubble-ellipses-outline"
-              title="Record bank payments from SMS"
-              subtitle="Reads bank messages on this phone, only if you allow it"
-              action="Turn on"
-              onPress={() => router.push('/settings/sms')}
-              onClose={() => saveSettings({ smsOfferDismissed: true })}
-            />
-          ) : null}
-          {showSetup ? (
-            <AttentionRow
-              icon="checkmark-done-outline"
-              title={`Getting started, ${setupDone} of ${setup.length} done`}
-              subtitle={`Next: ${nextStep.label.toLowerCase()}`}
-              action="Go"
-              onPress={() => router.push(nextStep.href as never)}
-              onClose={() => saveSettings({ setupDismissed: true })}
-            />
-          ) : null}
-          <Divider colors={colors} />
-        </View>
-      ) : (
-        <Divider colors={colors} />
+        </Card>
       )}
 
-      <View style={{ gap: space(0.5) }}>
-        <SectionHead title="Recent" action="All activity" onAction={() => router.push('/activity')} />
-        {recent.length ? (
-          recent.map((t) => <TxnRow key={t.id} t={t} cat={cats.get(t.categoryId ?? '')} card={cards.find((c) => c.id === t.cardId)} />)
-        ) : (
-          <Txt tone="muted" style={{ paddingHorizontal: 4, paddingVertical: space(1) }}>
-            Nothing logged yet. Tap + to add your first expense, or share a payment screenshot to this app.
-          </Txt>
-        )}
-      </View>
-    </Screen>
+      {reviewCount ? (
+        <Banner
+          icon={fromSms.length === reviewCount ? 'chatbubble-ellipses-outline' : 'scan-outline'}
+          title={reviewCount === 1 ? '1 capture to check' : `${reviewCount} captures to check`}
+          subtitle={smsReady ? `${smsReady} read clearly, ready to approve` : 'Nothing is booked until you approve'}
+          action="Review"
+          onPress={() => router.push('/review')}
+        />
+      ) : null}
+      {offerSms ? (
+        <Banner icon="chatbubble-ellipses-outline" title="Record bank payments from SMS" subtitle="Reads bank messages on this phone, only if you allow it" action="Turn on" onPress={() => router.push('/settings/sms')} onClose={() => saveSettings({ smsOfferDismissed: true })} />
+      ) : null}
+      {showSetup ? (
+        <Banner icon="checkmark-done-outline" title={`Getting started, ${setupDone} of ${setup.length} done`} subtitle={`Next: ${nextStep.label.toLowerCase()}`} action="Go" onPress={() => router.push(nextStep.href as never)} onClose={() => saveSettings({ setupDismissed: true })} />
+      ) : null}
+
+      <SectionHead title="Recent" action="All activity" onAction={() => router.push('/activity')} />
+      {recent.length ? (
+        <List>
+          {recent.map((t) => (
+            <TxnRow key={t.id} t={t} cat={cats.get(t.categoryId ?? '')} card={cards.find((c) => c.id === t.cardId)} />
+          ))}
+        </List>
+      ) : (
+        <Card>
+          <Txt tone="muted">Nothing logged yet. Tap + to add your first expense, or share a payment screenshot to this app.</Txt>
+        </Card>
+      )}
+    </HeroScreen>
   );
 }
 
-/** What today's figure means and what happens next: always words plus an icon, never colour alone. */
-function StatusLine({ safe, spent, payments, money, colors, monthName }: { safe: ReturnType<typeof safeToSpend>; spent: number; payments: string; money: ReturnType<typeof useMoneyText>; colors: Colors; monthName: string }) {
+/** The hero number: a smaller ₹ then the amount at 64 pt, shrinking to fit a narrow phone. */
+function HeroFigure({ value, hidden }: { value: number; hidden: boolean }) {
+  const text = hidden ? '••••' : formatINR(value, { decimals: 'never' }).replace('₹', '');
+  return (
+    <Row gap={0.5} style={{ alignItems: 'baseline' }}>
+      <Txt style={{ color: ON_HERO_MUTED, fontSize: 28, lineHeight: 34, fontWeight: fonts.medium }}>₹</Txt>
+      <Txt accessibilityLabel={hidden ? 'Amount hidden' : spokenINR(value)} numberOfLines={1} adjustsFontSizeToFit style={{ flexShrink: 1, color: ON_HERO, fontSize: 64, lineHeight: 70, fontWeight: fonts.semibold, letterSpacing: -1.2, fontVariant: ['tabular-nums'] }}>
+        {text}
+      </Txt>
+    </Row>
+  );
+}
+
+/** Spent, still due and what's left, as one bar split three ways. */
+function MonthBar({ budget, spent, due, colors }: { budget: number; spent: number; due: number; colors: Colors }) {
+  const total = Math.max(budget, spent + due);
+  const a = total ? spent / total : 0;
+  const b = total ? due / total : 0;
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ flexDirection: 'row', gap: 2, height: 10, borderRadius: 5, overflow: 'hidden', backgroundColor: colors.chartTrack }}>
+      {a > 0 ? <View style={{ flex: a, backgroundColor: spent > budget ? colors.expense : colors.primary }} /> : null}
+      {b > 0 ? <View style={{ flex: b, backgroundColor: colors.primary, opacity: 0.55 }} /> : null}
+      {1 - a - b > 0 ? <View style={{ flex: 1 - a - b }} /> : null}
+    </View>
+  );
+}
+
+function MonthStat({ label, value, dot, faded, outline }: { label: string; value: number; dot: string; faded?: boolean; outline?: boolean }) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ flex: 1, gap: 4, minWidth: 0 }}>
+      <Row gap={0.75}>
+        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dot, opacity: faded ? 0.55 : 1, borderWidth: outline ? 1 : 0, borderColor: colors.borderStrong }} />
+        <Txt variant="small" tone="muted" numberOfLines={1} style={{ fontSize: 13, lineHeight: 16, flexShrink: 1 }}>
+          {label}
+        </Txt>
+      </Row>
+      <Money value={value} variant="h2" decimals="never" fit="tight" />
+    </View>
+  );
+}
+
+/** What today's figure means and what happens next, on the hero: words plus an icon, never colour alone. */
+function StatusLine({ safe, spent, payments, money, monthName }: { safe: ReturnType<typeof safeToSpend>; spent: number; payments: string; money: ReturnType<typeof useMoneyText>; monthName: string }) {
   const opts = { decimals: 'never' } as const;
+  const style = { color: ON_HERO_MUTED, fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums' as const] };
   if (safe.state === 'over') {
     const text =
-      safe.allowance === 0
-        ? `Your ${monthName} budget is used up`
-        : `${money(spent, opts)} of ${money(safe.allowance, opts)} spent${safe.tomorrow !== null ? ` · tomorrow’s adjusted to ${money(safe.tomorrow, opts)}` : ''}`;
+      safe.allowance === 0 ? `Your ${monthName} budget is used up` : `${money(spent, opts)} of ${money(safe.allowance, opts)} spent${safe.tomorrow !== null ? ` · tomorrow’s ${money(safe.tomorrow, opts)}` : ''}`;
     return (
-      <Row gap={0.75} style={{ alignItems: 'center' }}>
-        <Ionicons name="alert-circle" size={16} color={colors.expenseText} />
-        <Txt variant="small" tone="expense" style={{ flex: 1, fontWeight: fonts.medium }}>
-          {text}
-        </Txt>
+      <Row gap={0.75}>
+        <Ionicons name="alert-circle" size={15} color="#FFB4AB" />
+        <Txt style={[style, { flex: 1, color: '#FFFFFF', fontWeight: fonts.medium }]}>{text}</Txt>
       </Row>
     );
   }
   return (
-    <Row gap={0.75} style={{ alignItems: 'center' }}>
-      {safe.state === 'close' ? <Ionicons name="contrast-outline" size={16} color={colors.warnText} /> : null}
-      <Txt variant="small" tone={safe.state === 'close' ? 'warn' : 'muted'} style={{ flex: 1, fontVariant: ['tabular-nums'] }}>
-        {safe.state === 'close' ? 'Close to today’s limit · ' : ''}
-        {money(spent, opts)} of {money(safe.allowance, opts)} spent · {payments.toLowerCase()}
+    <Row gap={1.5} style={{ justifyContent: 'space-between' }}>
+      <Row gap={0.5} style={{ flexShrink: 1 }}>
+        {safe.state === 'close' ? <Ionicons name="contrast-outline" size={14} color="#FFD58C" /> : null}
+        <Txt style={style} numberOfLines={1}>
+          {spent ? `${money(spent, opts)} spent today` : payments}
+        </Txt>
+      </Row>
+      <Txt style={style} numberOfLines={1}>
+        Allowance {money(safe.allowance, opts)}
       </Txt>
     </Row>
   );
@@ -293,43 +296,60 @@ function weekSoFar(txns: Transaction[], today: YMD) {
   return { spent, change: comparableChange(spent, before) };
 }
 
-function Divider({ colors }: { colors: Colors }) {
-  return <View style={{ height: 1, backgroundColor: colors.border, marginHorizontal: 4 }} />;
-}
-
-function SectionHead({ title, action, actionTone = 'primary', onAction }: { title: string; action?: string; actionTone?: 'primary' | 'expense'; onAction?: () => void }) {
+function SectionHead({ title, right, action, onAction }: { title: string; right?: string; action?: string; onAction?: () => void }) {
+  const { colors } = useTheme();
   return (
-    <Row style={{ paddingHorizontal: 4, alignItems: 'center', minHeight: 44 }}>
-      <Txt variant="caption" tone="faint" style={{ flex: 1, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: fonts.semibold }}>
+    <Row style={{ paddingHorizontal: 4, paddingTop: 4, minHeight: 44, justifyContent: 'space-between' }}>
+      <Txt variant="section" accessibilityRole="header">
         {title}
       </Txt>
       {action ? (
-        <Pressable onPress={onAction} hitSlop={10} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}>
-          <Txt variant="small" tone={actionTone} style={{ fontWeight: fonts.semibold }}>
-            {action}
-          </Txt>
+        <Pressable onPress={onAction} hitSlop={10} accessibilityRole="button" style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <Txt style={{ color: colors.primary, fontSize: 15, fontWeight: fonts.semibold }}>{action}</Txt>
+          <Ionicons name="chevron-forward" size={14} color={colors.primary} />
         </Pressable>
+      ) : right ? (
+        <Txt tone="muted" style={{ fontSize: 15, fontWeight: fonts.semibold, fontVariant: ['tabular-nums'] }}>
+          {right}
+        </Txt>
       ) : null}
     </Row>
   );
 }
 
-function AttentionRow({ icon, state, title, subtitle, action, onPress, onClose }: { icon: IconName; state?: 'warn'; title: string; subtitle?: string; action: string; onPress: () => void; onClose?: () => void }) {
+function FooterLink({ label, onPress }: { label: string; onPress: () => void }) {
   const { colors } = useTheme();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space(1.5), paddingVertical: space(1.25), paddingHorizontal: 4, minHeight: 56, opacity: pressed ? 0.7 : 1 })}>
-      <IconCircle name={icon} state={state} />
-      <View style={{ flex: 1 }}>
-        <Txt variant="bodyStrong">{title}</Txt>
+    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => ({ height: 48, paddingHorizontal: space(2), flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: pressed ? colors.surfaceAlt : 'transparent' })}>
+      <Txt style={{ color: colors.primary, fontSize: 15, fontWeight: fonts.semibold }}>{label}</Txt>
+      <Ionicons name="chevron-forward" size={14} color={colors.primary} />
+    </Pressable>
+  );
+}
+
+/** Something waiting on the user (captures, an offer, setup): a soft-blue card with one action. */
+function Banner({ icon, title, subtitle, action, onPress, onClose }: { icon: IconName; title: string; subtitle?: string; action: string; onPress: () => void; onClose?: () => void }) {
+  const { colors } = useTheme();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space(1.5), paddingVertical: 14, paddingLeft: space(2), paddingRight: onClose ? 4 : space(2), borderRadius: radius.lg, backgroundColor: colors.primarySoft, opacity: pressed ? 0.8 : 1 })}>
+      <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' }}>
+        <Ionicons name={icon} size={20} color={colors.primary} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Txt variant="bodyStrong" numberOfLines={2}>
+          {title}
+        </Txt>
         {subtitle ? (
-          <Txt variant="small" tone="muted">
+          <Txt variant="small" style={{ color: colors.primaryOnSoft, fontSize: 13, lineHeight: 18 }} numberOfLines={2}>
             {subtitle}
           </Txt>
         ) : null}
       </View>
-      <Txt variant="small" style={{ color: colors.primary, fontWeight: fonts.semibold }}>
-        {action}
-      </Txt>
+      <View style={{ height: 32, paddingHorizontal: 14, borderRadius: 16, backgroundColor: colors.primary, justifyContent: 'center' }}>
+        <Txt variant="small" style={{ color: colors.primaryText, fontWeight: fonts.semibold }}>
+          {action}
+        </Txt>
+      </View>
       {onClose ? <IconButton name="close" label="Hide" size={18} onPress={onClose} /> : null}
     </Pressable>
   );

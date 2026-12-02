@@ -2,11 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { Easing, SlideInDown, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { scheduleOnRN } from 'react-native-worklets';
+import { Pressable, ScrollView, View } from 'react-native';
 import { applyAmountKey, groupAmount } from '@/domain/amountInput';
 import { recentRepeats, type Repeat } from '@/domain/captures';
 import { addDays, toISO, type YMD } from '@/domain/dates';
@@ -15,10 +11,11 @@ import { lastPayment, predictCategory } from '@/domain/quickAdd';
 import type { PayMethod, TxnType } from '@/domain/types';
 import { deleteTransaction, saveTransaction } from '@/data/actions';
 import { useMembers, useSortedCategories, useTable, useToday } from '@/data/hooks';
-import { Button, Chip, IconButton, Txt, type IconName } from '@/ui/components/core';
+import { Button, Txt, type IconName } from '@/ui/components/core';
 import { Sheet, toast } from '@/ui/components/feedback';
 import { ChipSelect } from '@/ui/components/forms';
-import { fonts, radius, space, useTheme } from '@/ui/theme';
+import { GlassSheet, RoundButton, useGlass } from '@/ui/components/GlassSheet';
+import { fonts, space, useTheme } from '@/ui/theme';
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'] as const;
 const METHOD_LABEL: Record<PayMethod, string> = { upi: 'UPI', bank: 'Bank', cash: 'Cash', card: 'Card', wallet: 'Wallet' };
@@ -40,7 +37,7 @@ interface Source {
 const OTHER_ACCOUNT = 'account';
 
 /** Big amount: smaller as it grows, so ₹12,34,567.50 still fits on one line without clipping. */
-const amountSize = (shown: string) => (shown.length <= 7 ? 52 : shown.length <= 10 ? 42 : 34);
+const amountSize = (shown: string) => (shown.length <= 7 ? 56 : shown.length <= 10 ? 44 : 36);
 
 /**
  * Quick Add: the + button's sheet. Amount, category and Save are on screen together, so a usual
@@ -49,8 +46,7 @@ const amountSize = (shown: string) => (shown.length <= 7 ? 52 : shown.length <= 
  * of the category. Everything else (payee, note, splits) is one tap away in the full form, pre-filled.
  */
 export default function QuickAdd() {
-  const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
+  const { colors, dark } = useTheme();
   const today = useToday();
   /** Opened straight after onboarding: nothing logged yet, so say what to do. */
   const { first } = useLocalSearchParams<{ first?: string }>();
@@ -112,18 +108,7 @@ export default function QuickAdd() {
     setTo(null);
   };
 
-  const drag = useSharedValue(0);
   const close = () => router.back();
-  const pan = Gesture.Pan()
-    .activeOffsetY(8)
-    .onUpdate((e) => {
-      drag.set(Math.max(0, e.translationY));
-    })
-    .onEnd((e) => {
-      if (e.translationY > 120 || e.velocityY > 900) scheduleOnRN(close);
-      else drag.set(withTiming(0, { duration: 160 }));
-    });
-  const sheetStyle = useAnimatedStyle(() => ({ transform: [{ translateY: drag.get() }] }));
 
   const onKey = (k: string) => {
     Haptics.selectionAsync().catch(() => {});
@@ -192,133 +177,142 @@ export default function QuickAdd() {
 
   const income = type === 'income';
   const yesterday = addDays(today, -1);
+  const verb = moving ? 'Move' : income ? 'Add' : 'Save';
+  const hint = moving
+    ? toCard
+      ? `Pays ${toCard.name}: a transfer, not counted as spending`
+      : to
+        ? 'A transfer, so it is not counted as spending'
+        : 'Where did the money go?'
+    : income
+      ? `${catName ? `${catName} · ` : ''}counts as money in, not spending`
+      : catName
+        ? picked
+          ? `Filed under ${catName}`
+          : `${catName} suggested`
+        : first && !raw
+          ? 'Log the last thing you paid for'
+          : 'Pick a category, or save without one';
+  const { track, chip: glassChip, key: glassKey, keyBorder, hairline, pillOn } = useGlass();
 
   return (
-    <View style={{ flex: 1, justifyContent: 'flex-end' }}>
-      <Pressable style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.overlay }} onPress={close} accessibilityLabel="Close" />
-      <GestureDetector gesture={pan}>
-        <Animated.View
-          entering={SlideInDown.duration(220).easing(Easing.out(Easing.cubic))}
-          style={[{ backgroundColor: colors.elevated, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: space(2), paddingTop: space(1), paddingBottom: insets.bottom + space(2), gap: space(1.5) }, sheetStyle]}
-        >
-          <View style={{ alignItems: 'center' }}>
-            <View style={{ width: 32, height: 4, borderRadius: 2, backgroundColor: colors.border }} />
-          </View>
-
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(1) }}>
-            <View accessibilityRole="tablist" style={{ flex: 1, flexDirection: 'row', padding: 3, gap: 3, borderRadius: radius.sm + 3, backgroundColor: colors.surfaceAlt }}>
-              {MODES.map((m) => {
-                const on = m.value === type;
-                return (
-                  <Pressable
-                    key={m.value}
-                    onPress={() => switchType(m.value)}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: on }}
-                    style={({ pressed }) => ({ flex: 1, height: 36, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? colors.elevated : 'transparent', opacity: pressed ? 0.75 : 1 })}
-                  >
-                    <Txt variant="small" numberOfLines={1} style={{ fontWeight: on ? fonts.bold : fonts.semibold, color: on ? (m.value === 'income' ? colors.incomeText : colors.text) : colors.textMuted }}>
-                      {m.label}
-                    </Txt>
-                  </Pressable>
-                );
-              })}
+    <>
+      <GlassSheet onClose={close}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(1) }}>
+              <RoundButton icon="close" label="Close" onPress={close} />
+              <View accessibilityRole="tablist" style={{ flex: 1, height: 50, flexDirection: 'row', padding: 3, gap: 2, borderRadius: 25, backgroundColor: track }}>
+                {MODES.map((m) => {
+                  const on = m.value === type;
+                  return (
+                    <Pressable
+                      key={m.value}
+                      onPress={() => switchType(m.value)}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: on }}
+                      style={({ pressed }) => [{ flex: 1, borderRadius: 22, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2, opacity: pressed ? 0.75 : 1 }, on ? pillOn : null]}
+                    >
+                      <Txt numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 13, fontWeight: on ? fonts.semibold : fonts.medium, color: on ? colors.text : colors.textMuted }}>
+                        {m.label}
+                      </Txt>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <RoundButton icon="ellipsis-horizontal" label="More details: payee, note, splits, other dates" onPress={moreDetails} />
             </View>
-            <IconButton name="close" label="Close" onPress={close} />
-          </View>
 
-          <View style={{ alignItems: 'center', gap: 2 }}>
-            {/* Two plain texts side by side: a nested <Txt> brings its own 22 px line height, which
-                clips a 52 px figure on Android ("₹0" drawn as "₹()"). */}
-            <View
-              accessible
-              accessibilityLiveRegion="polite"
-              accessibilityLabel={`${income ? 'Money in' : moving ? 'Moving' : 'Amount'} ${amount ? formatINR(amount, { decimals: 'auto' }) : 'zero'}`}
-              style={{ flexDirection: 'row', alignItems: 'baseline', maxWidth: '100%' }}
-            >
-              <Txt style={{ fontWeight: fonts.semibold, fontSize: Math.round(size * 0.7), lineHeight: Math.round(size * 1.3), color: colors.textMuted }}>{income ? '+₹' : '₹'}</Txt>
-              <Txt
-                numberOfLines={1}
-                style={{ flexShrink: 1, fontWeight: fonts.bold, fontSize: size, lineHeight: Math.round(size * 1.3), includeFontPadding: false, fontVariant: ['tabular-nums'], color: raw ? (income ? colors.incomeText : colors.text) : colors.textFaint }}
+            <View style={{ minHeight: 108, alignItems: 'center', justifyContent: 'center', gap: 4 }}>
+              {/* Two plain texts side by side: a nested <Txt> brings its own 22 px line height, which
+                  clips a big figure on Android ("₹0" drawn as "₹()"). */}
+              <View
+                accessible
+                accessibilityLiveRegion="polite"
+                accessibilityLabel={`${income ? 'Money in' : moving ? 'Moving' : 'Amount'} ${amount ? formatINR(amount, { decimals: 'auto' }) : 'zero'}`}
+                style={{ flexDirection: 'row', alignItems: 'baseline', maxWidth: '100%', gap: 2 }}
               >
-                {shown}
-              </Txt>
-            </View>
-            <Txt variant="small" tone="muted" numberOfLines={1}>
-              {moving
-                ? toCard
-                  ? `Pays ${toCard.name}: not counted as spending`
-                  : to
-                    ? 'Moved to another account of yours'
-                    : 'Where did the money go?'
-                : catName
-                  ? picked
-                    ? catName
-                    : `Suggested: ${catName}`
-                  : first && !raw
-                    ? 'Log the last thing you paid for'
-                    : 'Pick a category, or save without one'}
-            </Txt>
-          </View>
-
-          {repeats.length && !raw && !moving ? (
-            <View style={{ flexDirection: 'row', gap: space(1) }}>
-              {repeats.map((r) => (
-                <View key={`${r.payee}|${r.amount}`} style={{ flexShrink: 1 }}>
-                  <Chip compact icon="refresh" label={`${r.payee} · ${formatINR(r.amount, { decimals: 'auto' })}`} onPress={() => saveRepeat(r)} />
+                <Txt style={{ fontWeight: fonts.medium, fontSize: Math.round(size * 0.55), lineHeight: Math.round(size * 1.2), color: raw ? (income ? colors.incomeText : colors.text) : colors.textFaint }}>{income ? '+₹' : '₹'}</Txt>
+                <Txt
+                  numberOfLines={1}
+                  style={{ flexShrink: 1, fontWeight: fonts.semibold, fontSize: size, lineHeight: Math.round(size * 1.2), letterSpacing: -1, includeFontPadding: false, fontVariant: ['tabular-nums'], color: raw ? (income ? colors.incomeText : colors.text) : colors.textFaint }}
+                >
+                  {shown}
+                </Txt>
+              </View>
+              {repeats.length && !raw && !moving ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(1), maxWidth: '100%' }}>
+                  <Txt variant="small" tone="muted" style={{ fontSize: 13 }}>
+                    Again?
+                  </Txt>
+                  {repeats.map((r) => (
+                    <Pressable
+                      key={`${r.payee}|${r.amount}`}
+                      onPress={() => saveRepeat(r)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Log ${r.payee} ${formatINR(r.amount, { decimals: 'auto' })} again`}
+                      style={({ pressed }) => ({ flexShrink: 1, height: 36, paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderColor: hairline, backgroundColor: glassChip, justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}
+                    >
+                      <Txt numberOfLines={1} style={{ fontSize: 13, fontWeight: fonts.medium }}>
+                        {r.payee} · {formatINR(r.amount, { decimals: 'auto' })}
+                      </Txt>
+                    </Pressable>
+                  ))}
                 </View>
-              ))}
+              ) : (
+                <Txt variant="small" tone="muted" numberOfLines={1} style={{ fontSize: 13, minHeight: 36, textAlignVertical: 'center', lineHeight: 36 }}>
+                  {hint}
+                </Txt>
+              )}
             </View>
-          ) : null}
 
-          {moving ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ marginHorizontal: -space(2), flexGrow: 0 }} contentContainerStyle={{ gap: space(1), paddingHorizontal: space(2) }}>
+              {moving ? (
+                <>
+                  {liveCards.map((c) => (
+                    <CatChip key={c.id} label={`Pay ${c.name}`} on={to === c.id} onPress={() => setTo(to === c.id ? null : c.id)} idle={glassChip} hairline={hairline} />
+                  ))}
+                  <CatChip label="Another account" on={to === OTHER_ACCOUNT} onPress={() => setTo(to === OTHER_ACCOUNT ? null : OTHER_ACCOUNT)} idle={glassChip} hairline={hairline} />
+                  {members.length > 1 ? <CatChip label="Family member…" on={false} onPress={moreDetails} idle={glassChip} hairline={hairline} /> : null}
+                </>
+              ) : (
+                <>
+                  {chips.map((c) => (
+                    <CatChip key={c.id} label={c.name} on={c.id === categoryId} onPress={() => setPicked(c.id === categoryId ? '' : c.id)} idle={glassChip} hairline={hairline} />
+                  ))}
+                  {categories.length > TOP_CATS ? <CatChip label={showAll ? 'Fewer' : 'More…'} dashed on={false} onPress={() => setShowAll((v) => !v)} idle="transparent" hairline={colors.borderStrong} /> : null}
+                </>
+              )}
+            </ScrollView>
+
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space(1) }}>
+              <Pressable
+                onPress={() => setChoosing(true)}
+                accessibilityRole="button"
+                accessibilityLabel={`${payPrefix} ${payLabel}`}
+                accessibilityHint="Change how it was paid"
+                style={({ pressed }) => ({ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 6, height: 44, paddingHorizontal: 14, borderRadius: 22, borderWidth: 1, borderColor: hairline, backgroundColor: glassChip, opacity: pressed ? 0.75 : 1 })}
+              >
+                <Txt numberOfLines={1} style={{ flexShrink: 1, fontSize: 14, fontWeight: fonts.semibold }}>
+                  <Txt style={{ fontSize: 14, fontWeight: fonts.medium, color: colors.textMuted }}>{payPrefix} </Txt>
+                  {payLabel}
+                </Txt>
+                <Ionicons name="chevron-down" size={13} color={colors.text} />
+              </Pressable>
+              <View accessibilityRole="tablist" style={{ height: 50, flexDirection: 'row', padding: 3, gap: 2, borderRadius: 25, backgroundColor: track }}>
+                {[
+                  { d: today, label: 'Today' },
+                  { d: yesterday, label: 'Yesterday' },
+                ].map((o) => {
+                  const on = date === o.d;
+                  return (
+                    <Pressable key={o.label} onPress={() => setDate(o.d)} accessibilityRole="tab" accessibilityState={{ selected: on }} style={[{ height: 44, paddingHorizontal: 14, borderRadius: 22, justifyContent: 'center' }, on ? pillOn : null]}>
+                      <Txt style={{ fontSize: 13, fontWeight: fonts.semibold, color: on ? colors.text : colors.textMuted }}>{o.label}</Txt>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(1) }}>
-              {liveCards.map((c) => (
-                <Chip key={c.id} compact icon={to === c.id ? 'checkmark' : 'card'} label={`Pay ${c.name}`} selected={to === c.id} onPress={() => setTo(to === c.id ? null : c.id)} />
-              ))}
-              <Chip compact icon={to === OTHER_ACCOUNT ? 'checkmark' : 'swap-horizontal'} label="Another account" selected={to === OTHER_ACCOUNT} onPress={() => setTo(to === OTHER_ACCOUNT ? null : OTHER_ACCOUNT)} />
-              {members.length > 1 ? <Chip compact icon="people" label="Family member…" onPress={moreDetails} /> : null}
-            </View>
-          ) : (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(1) }}>
-              {chips.map((c) => (
-                <Chip key={c.id} compact icon={c.id === categoryId ? 'checkmark' : (c.icon as IconName)} label={c.name} selected={c.id === categoryId} onPress={() => setPicked(c.id === categoryId ? '' : c.id)} />
-              ))}
-              {categories.length > TOP_CATS ? <Chip compact label={showAll ? 'Fewer' : 'More…'} onPress={() => setShowAll((v) => !v)} /> : null}
-            </View>
-          )}
-
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(1) }}>
-            <Pressable
-              onPress={() => setChoosing(true)}
-              accessibilityRole="button"
-              accessibilityLabel={`${payPrefix} ${payLabel}`}
-              accessibilityHint="Change how it was paid"
-              hitSlop={4}
-              style={({ pressed }) => ({ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 4, height: 36, paddingHorizontal: 10, borderRadius: radius.sm, backgroundColor: colors.surfaceAlt, opacity: pressed ? 0.75 : 1 })}
-            >
-              <Txt variant="small" tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>
-                {payPrefix} <Txt variant="small" style={{ fontWeight: fonts.semibold }}>{payLabel}</Txt>
-              </Txt>
-              <Ionicons name="chevron-down" size={14} color={colors.textMuted} />
-            </Pressable>
-            <SmallToggle
-              label={date === today ? 'Today' : date === yesterday ? 'Yesterday' : date}
-              icon="calendar-outline"
-              hint="Switches between today and yesterday. Other dates are in More details"
-              warn={date !== today}
-              onPress={() => setDate(date === today ? yesterday : today)}
-            />
-            <View style={{ flex: 1 }} />
-            <Pressable onPress={moreDetails} accessibilityRole="button" accessibilityLabel="More details: payee, note, splits" hitSlop={10} style={{ minHeight: 44, justifyContent: 'center' }}>
-              <Txt variant="small" style={{ color: colors.primary, fontWeight: fonts.semibold }}>
-                More…
-              </Txt>
-            </Pressable>
-          </View>
-
-          <View style={{ flexDirection: 'row', gap: space(1) }}>
-            <View style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               {KEYS.map((k) => (
                 <Pressable
                   key={k}
@@ -326,26 +320,27 @@ export default function QuickAdd() {
                   onLongPress={k === 'del' ? () => setRaw('') : undefined}
                   accessibilityRole="button"
                   accessibilityLabel={k === 'del' ? 'Delete digit. Hold to clear' : k === '.' ? 'Decimal point' : k}
-                  style={({ pressed }) => ({ width: '31.5%', height: 52, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? colors.border : colors.surfaceAlt })}
+                  style={({ pressed }) => ({ flexBasis: '30%', flexGrow: 1, height: 52, borderRadius: 18, borderWidth: 1, borderColor: keyBorder, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? colors.surfaceAlt : glassKey })}
                 >
-                  {k === 'del' ? <Ionicons name="backspace-outline" size={22} color={colors.text} /> : <Txt style={{ fontWeight: fonts.semibold, fontSize: 22, fontVariant: ['tabular-nums'] }}>{k}</Txt>}
+                  {k === 'del' ? <Ionicons name="backspace-outline" size={24} color={colors.text} /> : <Txt style={{ fontWeight: fonts.medium, fontSize: 26, lineHeight: 32, fontVariant: ['tabular-nums'] }}>{k}</Txt>}
                 </Pressable>
               ))}
             </View>
+
             <Pressable
               onPress={save}
               disabled={!amount || saving}
               accessibilityRole="button"
-              accessibilityLabel={amount ? `Save ${formatINR(amount, { decimals: 'auto' })}` : 'Save, enter an amount first'}
+              accessibilityLabel={amount ? `${verb} ${formatINR(amount, { decimals: 'auto' })}` : 'Type an amount first'}
               accessibilityState={{ disabled: !amount || saving }}
-              style={({ pressed }) => ({ width: 96, borderRadius: radius.sm + 4, alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: amount ? colors.primary : colors.surfaceAlt, opacity: pressed ? 0.9 : 1 })}
+              style={({ pressed }) => [
+                { height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', backgroundColor: amount ? colors.primary : dark ? colors.surfaceAlt : '#D5DBE7', opacity: pressed ? 0.9 : 1 },
+                amount ? { shadowColor: colors.primary, shadowOpacity: 0.45, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 6 } : null,
+              ]}
             >
-              <Ionicons name="checkmark" size={26} color={amount ? colors.primaryText : colors.textFaint} />
-              <Txt style={{ fontWeight: fonts.bold, fontSize: 17, color: amount ? colors.primaryText : colors.textFaint }}>Save</Txt>
+              <Txt style={{ fontWeight: fonts.semibold, fontSize: 17, color: amount ? colors.primaryText : colors.textMuted }}>{amount ? `${verb} ${formatINR(amount, { decimals: 'auto' })}` : 'Type an amount'}</Txt>
             </Pressable>
-          </View>
-        </Animated.View>
-      </GestureDetector>
+      </GlassSheet>
       <PaidWithSheet
         visible={choosing}
         title={moving ? 'Moved from' : type === 'income' ? 'Received in' : 'Paid with'}
@@ -354,7 +349,7 @@ export default function QuickAdd() {
         onClose={() => setChoosing(false)}
         onChange={(v) => setChosen(v)}
       />
-    </View>
+    </>
   );
 }
 
@@ -389,20 +384,19 @@ function PaidWithSheet({ visible, title, value, allowCard, onClose, onChange }: 
   );
 }
 
-function SmallToggle({ label, icon, hint, warn, onPress }: { label: string; icon: IconName; hint: string; warn?: boolean; onPress: () => void }) {
+/** A category (or destination) pill: filled blue with a tick when picked, frosted otherwise. */
+function CatChip({ label, on, onPress, idle, hairline, dashed }: { label: string; on: boolean; onPress: () => void; idle: string; hairline: string; dashed?: boolean }) {
   const { colors } = useTheme();
-  const color = warn ? colors.warnText : colors.text;
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityHint={hint}
-      hitSlop={4}
-      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 12, borderRadius: radius.sm, backgroundColor: warn ? colors.warnSoft : colors.surfaceAlt, opacity: pressed ? 0.75 : 1 })}
+      accessibilityState={{ selected: on }}
+      hitSlop={{ top: 4, bottom: 4 }}
+      style={({ pressed }) => ({ height: 36, paddingHorizontal: 14, borderRadius: 18, borderWidth: 1, borderStyle: dashed ? 'dashed' : 'solid', borderColor: on ? colors.primary : hairline, backgroundColor: on ? colors.primary : idle, flexDirection: 'row', alignItems: 'center', gap: 6, opacity: pressed ? 0.75 : 1 })}
     >
-      <Ionicons name={icon} size={15} color={color} />
-      <Txt variant="small" style={{ color, fontWeight: fonts.semibold }}>
+      {on ? <Ionicons name="checkmark" size={14} color={colors.primaryText} /> : null}
+      <Txt numberOfLines={1} style={{ fontSize: 14, fontWeight: fonts.medium, color: on ? colors.primaryText : colors.text }}>
         {label}
       </Txt>
     </Pressable>

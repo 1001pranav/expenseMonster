@@ -1,21 +1,22 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, SectionList, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, SectionList, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { filterActivity, type Flow, type Kind, type Period } from '@/domain/activityFilter';
 import { pickedRange, type DatePick } from '@/domain/datePick';
 import { addDays, addMonths, diffDays, formatDay, formatMonth, monthKey, type YMD } from '@/domain/dates';
 import { deleteTransaction, restoreTransaction } from '@/data/actions';
 import { useCategoryMap, useTable, useToday } from '@/data/hooks';
-import { Button, Chip, EmptyState, IconButton, Row, Txt, useMoneyText } from '@/ui/components/core';
+import { Button, Chip, EmptyState, Row, Txt, useMoneyText } from '@/ui/components/core';
 import { Sheet, toast } from '@/ui/components/feedback';
 import { Segmented, TextField } from '@/ui/components/forms';
 import { RangeCalendar } from '@/ui/components/RangeCalendar';
 import { TxnRow, groupByDay } from '@/ui/components/rows';
-import { TAB_BAR_SPACE } from '@/ui/components/Screen';
+import { GlassButton, HeroCard, HeroTabs, HeroTop, ON_HERO, ON_HERO_MUTED, TAB_BAR_SPACE, HeroStatusBar } from '@/ui/components/Screen';
+import { Ionicons } from '@expo/vector-icons';
 import { SwipeRow } from '@/ui/components/SwipeRow';
 import { useSmsRefresh } from '@/ui/hooks/useSmsRefresh';
-import { fonts, space, useTheme } from '@/ui/theme';
+import { fonts, radius, space, useTheme } from '@/ui/theme';
 
 /** "pick": a day or a range picked on one calendar (domain/datePick.ts). */
 type PeriodKind = 'month' | 'pick' | 'last30' | 'all';
@@ -170,14 +171,62 @@ export default function Activity() {
   const dayLabel = (d: YMD) => {
     const n = diffDays(d, today);
     const day = formatDay(d, { year: d.slice(0, 4) !== today.slice(0, 4) });
-    return (n === 0 ? `Today · ${day}` : n === -1 ? `Yesterday · ${day}` : day).toUpperCase();
+    return n === 0 ? `Today · ${day}` : n === -1 ? `Yesterday · ${day}` : day;
   };
 
-  return (
-    <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top }}>
-      <Row style={{ paddingHorizontal: space(2), paddingTop: space(1), minHeight: 52 }}>
-        {searching ? (
+  const header = (
+    <View>
+      <HeroTop
+        title="Activity"
+        right={
           <>
+            <GlassButton icon="search" label="Search" onPress={() => setSearching(true)} />
+            <GlassButton icon="sparkles" text="Ask" label="Ask the assistant" onPress={() => router.push('/assistant')} />
+          </>
+        }
+        hero={
+          <>
+            <HeroTabs
+              value="list"
+              onChange={(v) => v === 'insights' && router.navigate('/insights')}
+              options={[
+                { value: 'list', label: 'Transactions' },
+                { value: 'insights', label: 'Insights' },
+              ]}
+            />
+            <HeroCard style={{ paddingVertical: 14, paddingHorizontal: 8 }}>
+              <Row>
+                {step ? <HeroArrow name="chevron-back" label={byDay ? 'Previous day' : 'Previous month'} onPress={back} /> : <View style={{ width: 44 }} />}
+                <Txt style={{ flex: 1, textAlign: 'center', color: ON_HERO, fontSize: 17, fontWeight: fonts.semibold }} numberOfLines={1}>
+                  {periodLabel}
+                </Txt>
+                {step ? <HeroArrow name="chevron-forward" label={byDay ? 'Next day' : 'Next month'} disabled={atLatest} onPress={forward} /> : <View style={{ width: 44 }} />}
+              </Row>
+              <Row gap={2} style={{ paddingHorizontal: 12 }}>
+                {flow !== 'income' ? (
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Txt style={{ color: ON_HERO_MUTED, fontSize: 13 }}>Out</Txt>
+                    <Txt style={{ color: ON_HERO, fontSize: 24, lineHeight: 30, fontWeight: fonts.semibold, fontVariant: ['tabular-nums'] }} numberOfLines={1} adjustsFontSizeToFit>
+                      {money(totalOut, { decimals: 'never' })}
+                    </Txt>
+                  </View>
+                ) : null}
+                {flow !== 'expense' ? (
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Txt style={{ color: ON_HERO_MUTED, fontSize: 13 }}>In</Txt>
+                    <Txt style={{ color: '#A7F0C6', fontSize: 24, lineHeight: 30, fontWeight: fonts.semibold, fontVariant: ['tabular-nums'] }} numberOfLines={1} adjustsFontSizeToFit>
+                      {`+${money(totalIn, { decimals: 'never' })}`}
+                    </Txt>
+                  </View>
+                ) : null}
+              </Row>
+            </HeroCard>
+          </>
+        }
+      />
+      <View style={{ marginTop: -28, paddingTop: 16, borderTopLeftRadius: 28, borderTopRightRadius: 28, backgroundColor: colors.bg }}>
+        {searching ? (
+          <Row style={{ paddingHorizontal: space(2), paddingBottom: space(1) }}>
             <View style={{ flex: 1 }}>
               <TextField value={query} onChangeText={setQuery} placeholder="Payee, note, category or amount" icon="search" autoFocus />
             </View>
@@ -190,76 +239,68 @@ export default function Activity() {
                 setSearching(false);
               }}
             />
-          </>
-        ) : (
-          <>
-            <Txt variant="h1" style={{ flex: 1 }}>
-              Activity
-            </Txt>
-            <IconButton name="search" label="Search" onPress={() => setSearching(true)} />
-          </>
-        )}
-      </Row>
+          </Row>
+        ) : null}
+        {/* Each chip shows what's filtered and opens the filter sheet; the card chip clears itself. */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: space(1), paddingHorizontal: space(2), paddingBottom: space(0.5) }}>
+          {cardFilter ? <Chip compact icon="close" label={cardFilter.name} selected onPress={clearCard} /> : null}
+          <Chip compact icon="chevron-down" label={flow === 'all' ? 'Everything' : FLOWS.find((x) => x.value === flow)!.label} selected={flow !== 'all'} onPress={() => setFilters(true)} />
+          <Chip compact icon="chevron-down" label={kind === 'all' ? 'Paid with' : KINDS.find((k) => k.key === kind)!.label} selected={kind !== 'all'} onPress={() => setFilters(true)} />
+          <Chip compact icon="chevron-down" label={catLabel} selected={categoryIds.length > 0} onPress={() => setFilters(true)} />
+          <Chip compact icon="calendar-outline" label={periodKind === 'month' ? 'Dates' : periodLabel} selected={periodKind !== 'month' || monthOffset > 0} onPress={() => setFilters(true)} />
+          {activeFilters ? <Chip compact icon="close" label="Clear" onPress={clearFilters} /> : null}
+        </ScrollView>
+      </View>
+    </View>
+  );
 
-      {/* Each chip shows what's filtered and opens the filter sheet; the card chip clears itself. */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: space(1), paddingHorizontal: space(2), paddingVertical: space(1) }}>
-        {cardFilter ? <Chip compact icon="close" label={cardFilter.name} selected onPress={clearCard} /> : null}
-        <Chip compact icon="chevron-down" label={periodLabel} selected={periodKind !== 'month' || monthOffset > 0} onPress={() => setFilters(true)} />
-        <Chip compact icon="chevron-down" label={flow === 'all' ? 'All types' : FLOWS.find((x) => x.value === flow)!.label} selected={flow !== 'all'} onPress={() => setFilters(true)} />
-        <Chip compact icon="chevron-down" label={catLabel} selected={categoryIds.length > 0} onPress={() => setFilters(true)} />
-        <Chip compact icon="chevron-down" label={kind === 'all' ? 'Paid by' : KINDS.find((k) => k.key === kind)!.label} selected={kind !== 'all'} onPress={() => setFilters(true)} />
-        {activeFilters ? <Chip compact icon="close" label="Clear" onPress={clearFilters} /> : null}
-      </ScrollView>
-
-      <Row style={{ paddingHorizontal: space(1), paddingBottom: space(0.5) }}>
-        {step ? <IconButton name="chevron-back" label={byDay ? 'Previous day' : 'Previous month'} onPress={back} /> : <View style={{ width: 44 }} />}
-        <Txt variant="small" tone="muted" style={{ flex: 1, textAlign: 'center', fontVariant: ['tabular-nums'] }} numberOfLines={1}>
-          {flow !== 'income' ? (
-            <>
-              Out <Txt variant="small" style={{ fontWeight: fonts.semibold }}>{money(totalOut, { decimals: 'never' })}</Txt>
-            </>
-          ) : null}
-          {flow === 'all' ? ' · ' : null}
-          {flow !== 'expense' ? (
-            <>
-              In <Txt variant="small" tone="income" style={{ fontWeight: fonts.semibold }}>{`+${money(totalIn, { decimals: 'never' })}`}</Txt>
-            </>
-          ) : null}
-          {` ${periodText}`}
-        </Txt>
-        {step ? <IconButton name="chevron-forward" label={byDay ? 'Next day' : 'Next month'} disabled={atLatest} onPress={forward} /> : <View style={{ width: 44 }} />}
-      </Row>
-
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <HeroStatusBar />
+      <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, height: '40%', backgroundColor: colors.heroBase }} />
       <SectionList
         sections={sections}
         keyExtractor={(t) => t.id}
-        stickySectionHeadersEnabled
-        refreshControl={sms.onRefresh ? <RefreshControl refreshing={sms.refreshing} onRefresh={sms.onRefresh} tintColor={colors.primary} colors={[colors.primary]} /> : undefined}
+        stickySectionHeadersEnabled={false}
+        ListHeaderComponent={header}
+        refreshControl={sms.onRefresh ? <RefreshControl refreshing={sms.refreshing} onRefresh={sms.onRefresh} tintColor="#FFFFFF" colors={[colors.primary]} progressViewOffset={insets.top} /> : undefined}
         initialNumToRender={20}
-        contentContainerStyle={{ paddingBottom: TAB_BAR_SPACE + insets.bottom }}
+        contentContainerStyle={{ flexGrow: 1, backgroundColor: colors.bg, paddingBottom: TAB_BAR_SPACE + insets.bottom }}
         renderSectionHeader={({ section }) => (
-          <Row style={{ justifyContent: 'space-between', paddingHorizontal: space(2), paddingTop: space(2), paddingBottom: space(0.75), backgroundColor: colors.bg }}>
-            <Txt variant="caption" tone="faint" style={{ fontWeight: fonts.semibold, letterSpacing: 0.5 }}>
+          <Row gap={1.5} style={{ justifyContent: 'space-between', alignItems: 'baseline', paddingHorizontal: space(2) + 4, paddingTop: space(2.5), paddingBottom: space(1), backgroundColor: colors.bg }}>
+            <Txt variant="h3" accessibilityRole="header" style={{ fontSize: 17, flexShrink: 1 }} numberOfLines={1}>
               {dayLabel(section.title)}
             </Txt>
-            {flow === 'income' ? (
-              section.in ? <Txt variant="caption" tone="income" style={{ fontWeight: fonts.semibold, fontVariant: ['tabular-nums'] }}>{`+${money(section.in, { decimals: 'auto' })}`}</Txt> : null
-            ) : section.out ? (
-              <Txt variant="caption" tone="faint" style={{ fontWeight: fonts.semibold, fontVariant: ['tabular-nums'] }}>{money(section.out, { decimals: 'auto' })}</Txt>
-            ) : null}
+            <Txt variant="small" tone="faint" style={{ fontSize: 13, fontVariant: ['tabular-nums'] }} numberOfLines={1}>
+              {[flow !== 'income' && section.out ? `${money(section.out, { decimals: 'auto' })} out` : null, flow !== 'expense' && section.in ? `+${money(section.in, { decimals: 'auto' })} in` : null].filter(Boolean).join(' · ')}
+            </Txt>
           </Row>
         )}
-        renderItem={({ item, index }) => (
-          <View>
-            {/* Hairline inset to the text, not a card per day. */}
-            {index ? <View style={{ height: 1, backgroundColor: colors.border, marginLeft: space(2) + 40 + space(1.5) }} /> : null}
-            <SwipeRow right={[{ label: 'Delete', icon: 'trash', color: colors.expenseText, onPress: () => onDelete(item.id) }]}>
-              <View style={{ backgroundColor: colors.bg }}>
-                <TxnRow t={item} cat={cats.get(item.categoryId ?? '')} card={cards.find((c) => c.id === item.cardId)} />
-              </View>
-            </SwipeRow>
-          </View>
-        )}
+        renderItem={({ item, index, section }) => {
+          // Each day is one white card: the first row rounds its top corners, the last its bottom.
+          const first = index === 0;
+          const last = index === section.data.length - 1;
+          return (
+            <View
+              style={{
+                marginHorizontal: space(2),
+                backgroundColor: colors.surface,
+                overflow: 'hidden',
+                borderTopLeftRadius: first ? radius.lg : 0,
+                borderTopRightRadius: first ? radius.lg : 0,
+                borderBottomLeftRadius: last ? radius.lg : 0,
+                borderBottomRightRadius: last ? radius.lg : 0,
+              }}
+            >
+              {first ? null : <View style={{ height: 1, backgroundColor: colors.border, marginLeft: space(2) + 36 + space(1.5) }} />}
+              <SwipeRow right={[{ label: 'Delete', icon: 'trash', color: colors.expenseText, onPress: () => onDelete(item.id) }]}>
+                <View style={{ backgroundColor: colors.surface }}>
+                  <TxnRow t={item} cat={cats.get(item.categoryId ?? '')} card={cards.find((c) => c.id === item.cardId)} />
+                </View>
+              </SwipeRow>
+            </View>
+          );
+        }}
         ListEmptyComponent={
           <EmptyState
             icon={query ? 'search' : 'receipt-outline'}
@@ -342,5 +383,13 @@ export default function Activity() {
         </View>
       </Sheet>
     </View>
+  );
+}
+
+function HeroArrow({ name, label, onPress, disabled }: { name: 'chevron-back' | 'chevron-forward'; label: string; onPress: () => void; disabled?: boolean }) {
+  return (
+    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} hitSlop={6} style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.35 : 1, backgroundColor: pressed ? 'rgba(255,255,255,0.16)' : 'transparent' })}>
+      <Ionicons name={name} size={20} color={ON_HERO} />
+    </Pressable>
   );
 }

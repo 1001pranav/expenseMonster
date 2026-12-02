@@ -1,20 +1,93 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useId, type ReactNode } from 'react';
-import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import { useId, useState, type ReactNode } from 'react';
+import { StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
+import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { useTheme, type GradientName } from '../theme';
 import type { IconName } from './core';
 
 /**
- * The hero surface (lock screen, onboarding, hero cards): one flat ink-blue colour. White text sits
- * on it at well over 4.5:1. The name and `variant` are kept so call sites don't change.
+ * The hero surface (each tab's header, lock screen, onboarding): deep navy lit by a cobalt glow from
+ * the top right and a teal one from the lower left. White text sits on the darkest of it at well
+ * over 4.5:1, and on the frosted cards (navy at 22% over it) too. `calm` drops the teal glow.
  */
-export function Aurora(_: { variant?: 'default' | 'calm' }) {
+export function Aurora({ variant = 'default' }: { variant?: 'default' | 'calm' }) {
   const { colors } = useTheme();
-  return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.heroBase }]} />;
+  const id = useId().replace(/:/g, '');
+  // The navy is a plain View, so it always fills its parent; the glows are drawn at the measured size.
+  // An SVG sized "100%" kept its first, shorter height on Android when the hero grew under it.
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const onLayout = (e: LayoutChangeEvent) => {
+    const { width: w, height: h } = e.nativeEvent.layout;
+    setSize((s) => (s && Math.abs(s.w - w) < 0.5 && Math.abs(s.h - h) < 0.5 ? s : { w, h }));
+  };
+  return (
+    <View pointerEvents="none" onLayout={onLayout} style={[StyleSheet.absoluteFill, { backgroundColor: colors.heroBase }]}>
+      {size ? (
+        <Svg width={size.w} height={size.h}>
+          <Defs>
+            <RadialGradient id={`${id}a`} cx={size.w} cy={0} rx={size.w * 0.9} ry={size.h * 0.6} fx={size.w} fy={0} gradientUnits="userSpaceOnUse">
+              <Stop offset="0" stopColor={colors.heroGlow} stopOpacity={0.85} />
+              <Stop offset="0.6" stopColor={colors.heroGlow} stopOpacity={0} />
+            </RadialGradient>
+            <RadialGradient id={`${id}b`} cx={0} cy={size.h * 0.62} rx={size.w * 0.8} ry={size.h * 0.55} fx={0} fy={size.h * 0.62} gradientUnits="userSpaceOnUse">
+              <Stop offset="0" stopColor={colors.heroGlow2} stopOpacity={0.45} />
+              <Stop offset="0.65" stopColor={colors.heroGlow2} stopOpacity={0} />
+            </RadialGradient>
+          </Defs>
+          {variant === 'calm' ? null : <Rect x={0} y={0} width={size.w} height={size.h} fill={`url(#${id}b)`} />}
+          <Rect x={0} y={0} width={size.w} height={size.h} fill={`url(#${id}a)`} />
+        </Svg>
+      ) : null}
+    </View>
+  );
 }
 
-/** The page behind every screen: plain paper, no glows. */
+/** The hero surface with its contour lines: each tab's header. */
+export function HeroBackdrop() {
+  return (
+    <>
+      <Aurora />
+      <Contours />
+    </>
+  );
+}
+
+/**
+ * The faint contour lines over the hero (design D): five bands of nine waves, each wave 16.7 dp to the
+ * right of the last, the bands 78 dp apart and alternately offset by half a crest. Drawn on a 390×420
+ * board scaled to the width and anchored at the top; the hero clips what runs past its bottom.
+ */
+const CONTOURS = (() => {
+  const depth = [37.4, 41.8, 46.2, 50.6, 39.6];
+  const paths: string[] = [];
+  depth.forEach((dy, row) => {
+    const y = 69 + row * 78;
+    const start = row % 2 ? -112.5 : -150;
+    for (let i = 0; i < 9; i++) {
+      const x = start + (i * 50) / 3;
+      let d = `M${x.toFixed(1)} ${y} Q${(x + 37.5).toFixed(1)} ${(y - dy).toFixed(1)} ${(x + 75).toFixed(1)} ${y}`;
+      // Crest after crest until the line is well past the right edge (x 540 on the 390 board).
+      for (let t = x + 75; t < 540; ) {
+        t += 75;
+        d += ` T${t.toFixed(1)} ${y}`;
+      }
+      paths.push(d);
+    }
+  });
+  return paths;
+})();
+
+export function Contours() {
+  return (
+    <Svg pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0 }} width="100%" height={420} viewBox="0 0 390 420" preserveAspectRatio="xMidYMin slice" fill="none">
+      {CONTOURS.map((d, i) => (
+        <Path key={i} d={d} stroke="#B7C5EE" strokeOpacity={0.18} strokeWidth={0.7} />
+      ))}
+    </Svg>
+  );
+}
+
+/** The page behind every screen: plain cool grey. */
 export function Backdrop() {
   const { colors } = useTheme();
   return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.bg }]} />;

@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { Platform, Pressable, ScrollView, Switch, TextInput, View, type KeyboardTypeOptions } from 'react-native';
 import { addDays, formatDay, relativeDay, toDate, toYMD, todayYMD, type YMD } from '@/domain/dates';
 import { formatINR, parseAmount, type Paise } from '@/domain/money';
-import { radius, space, type, useTheme } from '../theme';
+import { fonts, radius, space, type, useTheme } from '../theme';
 import { Chip, Txt, type IconName } from './core';
 
 export function Label({ children, hint }: { children: string; hint?: string }) {
@@ -152,7 +152,7 @@ export function SwitchRow({ label, description, value, onChange, icon }: { label
 export function Segmented<T extends string>({ options, value, onChange }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
   const { colors, dark } = useTheme();
   return (
-    <View style={{ flexDirection: 'row', backgroundColor: colors.surfaceAlt, borderRadius: radius.pill, padding: 4 }}>
+    <View style={{ flexDirection: 'row', backgroundColor: dark ? colors.surfaceAlt : 'rgba(17,24,43,0.07)', borderRadius: radius.pill, padding: 3, gap: 2 }}>
       {options.map((o) => {
         const active = o.value === value;
         return (
@@ -161,9 +161,12 @@ export function Segmented<T extends string>({ options, value, onChange }: { opti
             onPress={() => onChange(o.value)}
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
-            style={{ flex: 1, height: 40, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: active ? (dark ? 'rgba(255,255,255,0.16)' : colors.elevated) : 'transparent' }}
+            style={[
+              { flex: 1, height: 42, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: active ? (dark ? 'rgba(255,255,255,0.16)' : colors.elevated) : 'transparent' },
+              active && !dark ? { shadowColor: '#11182B', shadowOpacity: 0.1, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 } : null,
+            ]}
           >
-            <Txt variant="small" tone={active ? 'default' : 'muted'} numberOfLines={1}>
+            <Txt variant="small" tone={active ? 'default' : 'muted'} numberOfLines={1} style={{ fontWeight: active ? fonts.semibold : fonts.medium }}>
               {o.label}
             </Txt>
           </Pressable>

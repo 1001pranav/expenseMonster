@@ -1,7 +1,8 @@
 import { router } from 'expo-router';
 import Constants from 'expo-constants';
 import { useEffect, useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { Pressable, View } from 'react-native';
 import { memberBalances, simplifyDebts } from '@/domain/settle';
 import { diffDays, isoToYMD } from '@/domain/dates';
 import { asideRecords, saveSettings } from '@/db/repo';
@@ -11,10 +12,10 @@ import { keyStatus } from '@/services/rotation';
 import { loadVaultStatus, type VaultStatus } from '@/services/vault';
 import { useMembers, useSelfId, useTable, useToday } from '@/data/hooks';
 import { Avatar } from '@/ui/components/Avatar';
-import { Button, Card, IconCircle, List, ListRow, Money, Row, Section, Txt } from '@/ui/components/core';
+import { Button, Card, List, ListRow, Money, Row, Section, Txt } from '@/ui/components/core';
 import { Segmented } from '@/ui/components/forms';
 import { PaydaySheet, paydayText } from '@/ui/components/PaydaySheet';
-import { Screen } from '@/ui/components/Screen';
+import { HeroCard, HeroScreen, ON_HERO, ON_HERO_MUTED } from '@/ui/components/Screen';
 import { fonts, space, useTheme } from '@/ui/theme';
 
 /**
@@ -29,7 +30,6 @@ export default function Hub() {
   const txns = useTable('transactions');
   const accounts = useTable('accounts');
   const incomes = useTable('incomes');
-  const goals = useTable('goals');
   const identity = useStore((s) => s.identity);
   const settings = useStore((s) => s.settings);
   const balances = useMemo(() => memberBalances(txns), [txns]);
@@ -57,31 +57,43 @@ export default function Hub() {
   const trust = trustLine(settings, vault, today);
   const lockSummary = [settings.biometric ? 'Fingerprint' : null, settings.autoLockMinutes === 0 ? 'locks at once' : `locks after ${settings.autoLockMinutes} min`, settings.screenSecure ? 'screenshots blocked' : null].filter(Boolean).join(' · ');
 
+  const phones = devices.filter((d) => !d.deletedAt).length;
   return (
-    <Screen back>
-      <Row gap={1.75} style={{ paddingHorizontal: 4 }}>
-        <View style={{ width: 56, height: 56, borderRadius: 28, borderWidth: 2, borderColor: colors.text, alignItems: 'center', justifyContent: 'center' }}>
-          <Txt style={{ fontWeight: fonts.display, fontSize: 22 }}>{(me?.name ?? identity.householdName).charAt(0).toUpperCase()}</Txt>
-        </View>
-        <View style={{ flex: 1 }}>
-          <Txt variant="h2">{me?.name ?? 'You'}</Txt>
-          <Txt variant="small" tone="muted" numberOfLines={1}>
-            {identity.householdName}, on {identity.deviceName}
-          </Txt>
-        </View>
-        {selfId ? <Button title="Edit" variant="ghost" size="sm" onPress={() => router.push({ pathname: '/member/new', params: { id: selfId } })} /> : null}
-      </Row>
-
-      <List>
-        <ListRow
-          leading={<IconCircle name="lock-closed" state={trust.warn ? 'warn' : 'good'} />}
-          title="Encrypted on this phone"
-          subtitle={<Txt variant="small" tone={trust.warn ? 'warn' : 'muted'}>{trust.text}</Txt>}
-          chevron
-          onPress={() => router.push('/backup')}
-        />
-      </List>
-
+    <HeroScreen
+      title="You and family"
+      back
+      tabBar={false}
+      hero={
+        <HeroCard style={{ gap: 14 }}>
+          <Row gap={1.5}>
+            <View style={{ width: 56, height: 56, borderRadius: 28, borderWidth: 1, borderColor: 'rgba(255,255,255,0.32)', backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' }}>
+              <Txt style={{ color: ON_HERO, fontWeight: fonts.semibold, fontSize: 22 }}>{(me?.name ?? identity.householdName).charAt(0).toUpperCase()}</Txt>
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Txt style={{ color: ON_HERO, fontSize: 20, lineHeight: 25, fontWeight: fonts.bold }} numberOfLines={1}>
+                {me?.name ?? 'You'}
+              </Txt>
+              <Txt style={{ color: ON_HERO_MUTED, fontSize: 13, lineHeight: 18 }} numberOfLines={1}>
+                {[headId === identity.deviceId ? 'Household head' : identity.householdName, phones > 1 ? `${phones} phones` : identity.deviceName].join(' · ')}
+              </Txt>
+            </View>
+            {selfId ? (
+              <Pressable onPress={() => router.push({ pathname: '/member/new', params: { id: selfId } })} accessibilityRole="button" accessibilityLabel="Edit your name" style={({ pressed }) => ({ height: 36, paddingHorizontal: 14, borderRadius: 18, borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)', justifyContent: 'center', backgroundColor: pressed ? 'rgba(255,255,255,0.14)' : 'transparent' })}>
+                <Txt style={{ color: ON_HERO, fontSize: 14, fontWeight: fonts.semibold }}>Edit</Txt>
+              </Pressable>
+            ) : null}
+          </Row>
+          <Pressable onPress={() => router.push('/backup')} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 12, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.14)', opacity: pressed ? 0.8 : 1 })}>
+            <Ionicons name={trust.warn ? 'alert-circle' : 'lock-closed'} size={18} color={trust.warn ? '#FFD58C' : '#A7F0C6'} />
+            <View style={{ flex: 1 }}>
+              <Txt style={{ color: ON_HERO, fontSize: 15, fontWeight: fonts.semibold }}>Encrypted on this phone</Txt>
+              <Txt style={{ color: trust.warn ? '#FFD58C' : ON_HERO_MUTED, fontSize: 13, lineHeight: 18 }}>{trust.text}</Txt>
+            </View>
+            <Ionicons name="chevron-forward" size={14} color={ON_HERO_MUTED} />
+          </Pressable>
+        </HeroCard>
+      }
+    >
       {review.removed ? (
         <Card onPress={() => router.push('/sync/review')} style={{ borderWidth: 1.5, borderColor: colors.expense, gap: 4 }}>
           <Txt variant="bodyStrong">The household head removed this phone</Txt>
@@ -100,7 +112,7 @@ export default function Hub() {
         </Card>
       ) : null}
 
-      <Section title="You and family">
+      <Section title="Family">
         <List>
           {others.map((m) => {
             const bal = balances[m.id] ?? 0;
@@ -119,7 +131,7 @@ export default function Hub() {
           <ListRow icon="person-add-outline" title={others.length ? 'Add someone' : 'Add family members'} subtitle={others.length ? undefined : 'Split expenses and see who owes whom'} chevron onPress={() => router.push('/member/new')} />
         </List>
         {transfers.length ? (
-          <View style={{ gap: space(1.5), paddingHorizontal: 4 }}>
+          <Card style={{ gap: space(1.5) }}>
             <Txt variant="bodyStrong">To settle up</Txt>
             {transfers.map((t) => (
               <Row key={`${t.from}-${t.to}`} gap={1.5}>
@@ -132,7 +144,7 @@ export default function Hub() {
                 <Button title="Settle" size="sm" variant="secondary" onPress={() => router.push({ pathname: '/settle', params: { from: t.from, to: t.to, amount: String(t.amount) } })} />
               </Row>
             ))}
-          </View>
+          </Card>
         ) : null}
       </Section>
 
@@ -143,10 +155,6 @@ export default function Hub() {
           <ListRow icon="pricetags-outline" title="Categories and rules" subtitle="Hide, merge, reorder; file payees automatically" chevron onPress={() => router.push('/categories')} />
           <ListRow icon="business-outline" title="Accounts and wallets" subtitle={accounts.length ? `${accounts.length} added` : 'Optional: helps match bank SMS'} chevron onPress={() => router.push('/accounts')} />
           <ListRow icon="wallet-outline" title="Regular income" subtitle={incomes.length ? `${incomes.length} added` : 'Salary, or rent you receive'} chevron onPress={() => router.push('/income')} />
-          <ListRow icon="trending-up-outline" title="Investments" subtitle="Gold, shares, funds… by person and joint" chevron onPress={() => router.push('/investments')} />
-          <ListRow icon="flag-outline" title="Goals and retirement" subtitle={goals.length ? `${goals.length} ${goals.length === 1 ? 'goal' : 'goals'}` : 'What you’re saving for, and how much to retire'} chevron onPress={() => router.push('/goals')} />
-          <ListRow icon="shield-outline" title="Risk check" subtitle="What could hurt your finances, and what to do" chevron onPress={() => router.push('/risks')} />
-          <ListRow icon="receipt-outline" title="Tax saver" subtitle="Deductions this year, old regime" chevron onPress={() => router.push('/tax')} />
           <ListRow icon="school-outline" title="Learn" subtitle="Short lessons on money, with your own numbers" chevron onPress={() => router.push('/learn')} />
         </List>
         <PaydaySheet visible={paydaySheet} onClose={() => setPaydaySheet(false)} />
@@ -185,11 +193,11 @@ export default function Hub() {
         <List>
           <ListRow icon="bug-outline" title="Report a problem" subtitle="See the error log and send it, if you choose" chevron onPress={() => router.push('/settings/diagnostics')} />
         </List>
-        <Txt variant="small" tone="faint" style={{ textAlign: 'center' }}>
-          ExpenseMonster {Constants.expoConfig?.version ?? ''}
+        <Txt variant="small" tone="faint" style={{ textAlign: 'center', fontSize: 13 }}>
+          ExpenseMonster {Constants.expoConfig?.version ?? ''} · Investments, goals, tax and risk check are in the Money tab.
         </Txt>
       </Section>
-    </Screen>
+    </HeroScreen>
   );
 }
 

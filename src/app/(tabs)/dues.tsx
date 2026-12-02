@@ -11,9 +11,9 @@ import { useDues, useTable, useToday } from '@/data/hooks';
 import { Button, Chip, EmptyState, IconCircle, List, ListRow, Money, Pill, ProgressBar, Row, Section, Stat, Txt, useMoneyText, type IconName } from '@/ui/components/core';
 import { CardFace } from '@/ui/components/CardFace';
 import { DueRow, openPay } from '@/ui/components/rows';
-import { Segmented } from '@/ui/components/forms';
-import { Screen } from '@/ui/components/Screen';
-import { BudgetsBody } from '../budgets';
+import { GlassButton, HeroCard, HeroScreen, HeroTabs, ON_HERO, ON_HERO_MUTED } from '@/ui/components/Screen';
+import { Ionicons } from '@expo/vector-icons';
+import { BudgetsBody, BudgetsHero } from '../budgets';
 import { fonts, space, useTheme } from '@/ui/theme';
 
 type Seg = 'all' | 'loans' | 'cards' | 'bills' | 'insurance';
@@ -39,18 +39,45 @@ export default function Plan() {
     setSeenParam(params.view);
     if (params.view === 'budgets' || params.view === 'dues') setView(params.view);
   }
+  const [editWhole, setEditWhole] = useState(0);
+  const dues = useDues(45);
+  const money = useMoneyText();
+  const owed = dues.filter((d) => !d.incoming && d.state !== 'upcoming').reduce((a, d) => a + (d.amount ?? 0), 0);
+  const lateTotal = dues.filter((d) => d.state === 'overdue' && !d.incoming).reduce((a, d) => a + (d.amount ?? 0), 0);
   return (
-    <Screen title="Plan" large tabBar>
-      <Segmented
-        value={view}
-        onChange={setView}
-        options={[
-          { value: 'dues', label: 'Dues' },
-          { value: 'budgets', label: 'Budgets' },
-        ]}
-      />
-      {view === 'budgets' ? <BudgetsBody /> : <DuesBody />}
-    </Screen>
+    <HeroScreen
+      title="Plan"
+      right={view === 'budgets' ? <GlassButton icon="add" label="Change the whole-month budget" onPress={() => setEditWhole((n) => n + 1)} /> : <GlassButton icon="add" label="Set up a reminder" onPress={() => router.push('/add')} />}
+      hero={
+        <>
+          <HeroTabs
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'dues', label: 'Dues' },
+              { value: 'budgets', label: 'Budgets' },
+            ]}
+          />
+          {view === 'dues' && dues.length ? (
+            <HeroCard>
+              <Txt style={{ color: ON_HERO_MUTED, fontSize: 15, fontWeight: fonts.medium }}>Due in the next 7 days</Txt>
+              <Money value={owed} decimals="never" fit="narrow" style={{ color: ON_HERO, fontSize: 48, lineHeight: 56, fontWeight: fonts.semibold }} />
+              {lateTotal ? (
+                <Row gap={0.5}>
+                  <Ionicons name="alert-circle" size={15} color="#FFB4AB" />
+                  <Txt style={{ color: '#FFFFFF', fontSize: 13, fontWeight: fonts.medium }}>{money(lateTotal, { decimals: 'never' })} of it is late</Txt>
+                </Row>
+              ) : (
+                <Txt style={{ color: ON_HERO_MUTED, fontSize: 13 }}>Nothing late</Txt>
+              )}
+            </HeroCard>
+          ) : null}
+          {view === 'budgets' ? <BudgetsHero onEdit={() => setEditWhole((n) => n + 1)} /> : null}
+        </>
+      }
+    >
+      {view === 'budgets' ? <BudgetsBody editWhole={editWhole} /> : <DuesBody />}
+    </HeroScreen>
   );
 }
 
@@ -58,7 +85,7 @@ function DuesBody() {
   const [seg, setSeg] = useState<Seg>('all');
   return (
     <>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} style={{ marginHorizontal: -space(2), paddingLeft: space(2), flexGrow: 0 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} style={{ marginHorizontal: -space(2), paddingLeft: space(2), flexGrow: 0, flexShrink: 0 }}>
         {SEGS.map((s) => (
           <Chip key={s.key} label={s.label} icon={s.icon} selected={seg === s.key} onPress={() => setSeg(s.key)} />
         ))}
@@ -75,9 +102,6 @@ function AllDues() {
   const overdue = dues.filter((d) => d.state === 'overdue');
   const week = dues.filter((d) => d.state === 'due');
   const later = dues.filter((d) => d.state === 'upcoming');
-  const owed = dues.filter((d) => !d.incoming && d.state !== 'upcoming').reduce((a, d) => a + (d.amount ?? 0), 0);
-  const lateTotal = overdue.filter((d) => !d.incoming).reduce((a, d) => a + (d.amount ?? 0), 0);
-  const money = useMoneyText();
 
   if (!dues.length) {
     return <EmptyState icon="calendar-outline" title="Nothing due" body="Add your loans, credit cards, bills and insurance to get a reminder before each one is due." action="Set up a reminder" onAction={() => router.push('/add')} />;
@@ -94,17 +118,6 @@ function AllDues() {
     ) : null;
   return (
     <>
-      <View style={{ gap: 4, paddingHorizontal: 4 }}>
-        <Txt variant="small" tone="muted">
-          Due in the next 7 days
-        </Txt>
-        <Money value={owed} variant="display" decimals="never" fit="narrow" />
-        {lateTotal ? (
-          <Txt variant="small" tone="expense" style={{ fontWeight: fonts.bold }}>
-            {money(lateTotal, { decimals: 'never' })} of it is already late
-          </Txt>
-        ) : null}
-      </View>
       {group('Late', overdue)}
       {group('This week', week)}
       {group('Later', later)}
