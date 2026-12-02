@@ -4,7 +4,7 @@ import { setStatusBarStyle } from 'expo-status-bar';
 import { useCallback, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Aurora, Backdrop } from './Aurora';
+import { Backdrop, HeroBackdrop } from './Aurora';
 import { fonts, radius, space, useTheme } from '../theme';
 import { IconButton, Txt, type IconName } from './core';
 
@@ -243,7 +243,7 @@ export function HeroTop({ title, subtitle, left, right, hero }: { title: string;
   const insets = useSafeAreaInsets();
   return (
     <View style={{ paddingTop: insets.top, paddingBottom: 56, overflow: 'hidden' }}>
-      <Aurora />
+      <HeroBackdrop />
       <View style={{ height: 52, paddingHorizontal: space(2), flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space(1) }}>
         {left ?? <View />}
         {right ? <View style={{ flexDirection: 'row', gap: space(1) }}>{right}</View> : null}

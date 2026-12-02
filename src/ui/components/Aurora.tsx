@@ -32,6 +32,51 @@ export function Aurora({ variant = 'default' }: { variant?: 'default' | 'calm' }
   );
 }
 
+/** The hero surface with its contour lines: each tab's header. */
+export function HeroBackdrop() {
+  return (
+    <>
+      <Aurora />
+      <Contours />
+    </>
+  );
+}
+
+/**
+ * The faint contour lines over the hero (design D): five bands of nine waves, each wave 16.7 dp to the
+ * right of the last, the bands 78 dp apart and alternately offset by half a crest. Drawn on a 390×420
+ * board scaled to the width and anchored at the top; the hero clips what runs past its bottom.
+ */
+const CONTOURS = (() => {
+  const depth = [37.4, 41.8, 46.2, 50.6, 39.6];
+  const paths: string[] = [];
+  depth.forEach((dy, row) => {
+    const y = 69 + row * 78;
+    const start = row % 2 ? -112.5 : -150;
+    for (let i = 0; i < 9; i++) {
+      const x = start + (i * 50) / 3;
+      let d = `M${x.toFixed(1)} ${y} Q${(x + 37.5).toFixed(1)} ${(y - dy).toFixed(1)} ${(x + 75).toFixed(1)} ${y}`;
+      // Crest after crest until the line is well past the right edge (x 540 on the 390 board).
+      for (let t = x + 75; t < 540; ) {
+        t += 75;
+        d += ` T${t.toFixed(1)} ${y}`;
+      }
+      paths.push(d);
+    }
+  });
+  return paths;
+})();
+
+export function Contours() {
+  return (
+    <Svg pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0 }} width="100%" height={420} viewBox="0 0 390 420" preserveAspectRatio="xMidYMin slice" fill="none">
+      {CONTOURS.map((d, i) => (
+        <Path key={i} d={d} stroke="#B7C5EE" strokeOpacity={0.18} strokeWidth={0.7} />
+      ))}
+    </Svg>
+  );
+}
+
 /** The page behind every screen: plain cool grey. */
 export function Backdrop() {
   const { colors } = useTheme();
