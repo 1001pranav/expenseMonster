@@ -52,6 +52,8 @@ const palette = {
     chartTrack: '#E4E8F0',
     /** The floating tab bar's frosted fill (over a blur where the platform has one). */
     tabBar: 'rgba(255,255,255,0.72)',
+    /** Android has no blur behind the bar: nearly opaque, or the rows under it read through the labels. */
+    tabBarSolid: 'rgba(255,255,255,0.96)',
     tabBarBorder: 'rgba(255,255,255,0.8)',
     /** The navy hero at the top of each tab, lock screen and onboarding. */
     heroBase: '#13235A',
@@ -93,6 +95,7 @@ const palette = {
     overlay: 'rgba(0,0,0,0.6)',
     chartTrack: '#232B40',
     tabBar: 'rgba(24,32,53,0.78)',
+    tabBarSolid: 'rgba(24,32,53,0.97)',
     tabBarBorder: 'rgba(255,255,255,0.12)',
     heroBase: '#0E1A45',
     heroGlow: '#3A5BD9',

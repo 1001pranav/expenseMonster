@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useId, type ReactNode } from 'react';
-import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useId, useState, type ReactNode } from 'react';
+import { StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { useTheme, type GradientName } from '../theme';
 import type { IconName } from './core';
@@ -13,22 +13,32 @@ import type { IconName } from './core';
 export function Aurora({ variant = 'default' }: { variant?: 'default' | 'calm' }) {
   const { colors } = useTheme();
   const id = useId().replace(/:/g, '');
+  // The navy is a plain View, so it always fills its parent; the glows are drawn at the measured size.
+  // An SVG sized "100%" kept its first, shorter height on Android when the hero grew under it.
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const onLayout = (e: LayoutChangeEvent) => {
+    const { width: w, height: h } = e.nativeEvent.layout;
+    setSize((s) => (s && Math.abs(s.w - w) < 0.5 && Math.abs(s.h - h) < 0.5 ? s : { w, h }));
+  };
   return (
-    <Svg pointerEvents="none" style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none">
-      <Defs>
-        <RadialGradient id={`${id}a`} cx="100%" cy="0%" rx="90%" ry="60%" fx="100%" fy="0%">
-          <Stop offset="0" stopColor={colors.heroGlow} stopOpacity={0.85} />
-          <Stop offset="0.6" stopColor={colors.heroGlow} stopOpacity={0} />
-        </RadialGradient>
-        <RadialGradient id={`${id}b`} cx="0%" cy="62%" rx="80%" ry="55%" fx="0%" fy="62%">
-          <Stop offset="0" stopColor={colors.heroGlow2} stopOpacity={0.45} />
-          <Stop offset="0.65" stopColor={colors.heroGlow2} stopOpacity={0} />
-        </RadialGradient>
-      </Defs>
-      <Rect x={0} y={0} width="100%" height="100%" fill={colors.heroBase} />
-      {variant === 'calm' ? null : <Rect x={0} y={0} width="100%" height="100%" fill={`url(#${id}b)`} />}
-      <Rect x={0} y={0} width="100%" height="100%" fill={`url(#${id}a)`} />
-    </Svg>
+    <View pointerEvents="none" onLayout={onLayout} style={[StyleSheet.absoluteFill, { backgroundColor: colors.heroBase }]}>
+      {size ? (
+        <Svg width={size.w} height={size.h}>
+          <Defs>
+            <RadialGradient id={`${id}a`} cx={size.w} cy={0} rx={size.w * 0.9} ry={size.h * 0.6} fx={size.w} fy={0} gradientUnits="userSpaceOnUse">
+              <Stop offset="0" stopColor={colors.heroGlow} stopOpacity={0.85} />
+              <Stop offset="0.6" stopColor={colors.heroGlow} stopOpacity={0} />
+            </RadialGradient>
+            <RadialGradient id={`${id}b`} cx={0} cy={size.h * 0.62} rx={size.w * 0.8} ry={size.h * 0.55} fx={0} fy={size.h * 0.62} gradientUnits="userSpaceOnUse">
+              <Stop offset="0" stopColor={colors.heroGlow2} stopOpacity={0.45} />
+              <Stop offset="0.65" stopColor={colors.heroGlow2} stopOpacity={0} />
+            </RadialGradient>
+          </Defs>
+          {variant === 'calm' ? null : <Rect x={0} y={0} width={size.w} height={size.h} fill={`url(#${id}b)`} />}
+          <Rect x={0} y={0} width={size.w} height={size.h} fill={`url(#${id}a)`} />
+        </Svg>
+      ) : null}
+    </View>
   );
 }
 

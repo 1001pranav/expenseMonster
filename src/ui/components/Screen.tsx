@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router, useFocusEffect } from 'expo-router';
-import { setStatusBarStyle } from 'expo-status-bar';
-import { useCallback, type ReactNode } from 'react';
+import { router, useIsFocused } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { type ReactNode } from 'react';
 import { KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Backdrop, HeroBackdrop } from './Aurora';
@@ -178,15 +178,14 @@ export function HeroTabs<T extends string>({ options, value, onChange }: { optio
   );
 }
 
-/** Light status-bar text while a hero screen is in front; the scheme's own once it's left. */
-export function useLightStatusBar() {
-  const { dark } = useTheme();
-  useFocusEffect(
-    useCallback(() => {
-      setStatusBarStyle('light');
-      return () => setStatusBarStyle(dark ? 'light' : 'dark');
-    }, [dark]),
-  );
+/**
+ * White status-bar icons while a hero screen is in front. A <StatusBar> element, not a call: the
+ * root layout's own <StatusBar> re-applies itself on every render and would undo a one-off call.
+ * Rendered only while focused, so a screen pushed on top falls back to the root's scheme style.
+ */
+export function HeroStatusBar() {
+  const focused = useIsFocused();
+  return focused ? <StatusBar style="light" /> : null;
 }
 
 /**
@@ -220,9 +219,9 @@ export function HeroScreen({
 }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  useLightStatusBar();
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <HeroStatusBar />
       {/* Navy behind the top half, so pulling down past the hero doesn't show grey. */}
       <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, height: '50%', backgroundColor: colors.heroBase }} />
       <ScrollView

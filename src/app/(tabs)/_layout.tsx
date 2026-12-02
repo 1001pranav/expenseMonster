@@ -69,11 +69,14 @@ function TabBar({ state, navigation, insets }: TabBarProps) {
   const glass = { borderRadius: BAR_HEIGHT / 2, borderWidth: 1, borderColor: colors.tabBarBorder, overflow: 'hidden' as const };
   const lift = { shadowColor: '#11182B', shadowOpacity: dark ? 0.5 : 0.22, shadowRadius: 18, shadowOffset: { width: 0, height: 10 }, elevation: 10 };
   return (
+    <>
+      {/* Under Android's 3-button bar (edge-to-edge): page colour, so rows don't scroll beneath the system buttons. */}
+      {insets.bottom > 0 && Platform.OS === 'android' ? <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: insets.bottom, backgroundColor: colors.bg }} /> : null}
     <View pointerEvents="box-none" style={{ position: 'absolute', left: 16, right: 16, bottom: Math.max(insets.bottom, 12) + 4, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       <View style={[{ flex: 1, height: BAR_HEIGHT, borderRadius: BAR_HEIGHT / 2 }, lift]}>
         <View accessibilityRole="tablist" style={[StyleSheet.absoluteFill, glass, { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 }]}>
           {Platform.OS === 'ios' ? <BlurView tint={dark ? 'dark' : 'light'} intensity={40} style={StyleSheet.absoluteFill} /> : null}
-          <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.tabBar }]} />
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: Platform.OS === 'ios' ? colors.tabBar : colors.tabBarSolid }]} />
           {state.routes.map((r, i) => tab(r.name, i))}
         </View>
       </View>
@@ -98,6 +101,7 @@ function TabBar({ state, navigation, insets }: TabBarProps) {
         <Ionicons name="add" size={30} color={colors.primaryText} />
       </Pressable>
     </View>
+    </>
   );
 }
 

@@ -12,7 +12,7 @@ import { Sheet, toast } from '@/ui/components/feedback';
 import { Segmented, TextField } from '@/ui/components/forms';
 import { RangeCalendar } from '@/ui/components/RangeCalendar';
 import { TxnRow, groupByDay } from '@/ui/components/rows';
-import { GlassButton, HeroCard, HeroTabs, HeroTop, ON_HERO, ON_HERO_MUTED, TAB_BAR_SPACE, useLightStatusBar } from '@/ui/components/Screen';
+import { GlassButton, HeroCard, HeroTabs, HeroTop, ON_HERO, ON_HERO_MUTED, TAB_BAR_SPACE, HeroStatusBar } from '@/ui/components/Screen';
 import { Ionicons } from '@expo/vector-icons';
 import { SwipeRow } from '@/ui/components/SwipeRow';
 import { useSmsRefresh } from '@/ui/hooks/useSmsRefresh';
@@ -50,7 +50,6 @@ function toPeriod(kind: PeriodKind, month: string, from: YMD, to: YMD): Period {
 
 export default function Activity() {
   const { colors } = useTheme();
-  useLightStatusBar();
   const money = useMoneyText();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ category?: string; card?: string; day?: string }>();
@@ -257,6 +256,7 @@ export default function Activity() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <HeroStatusBar />
       <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, height: '40%', backgroundColor: colors.heroBase }} />
       <SectionList
         sections={sections}
