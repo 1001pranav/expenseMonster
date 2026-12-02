@@ -2,12 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { BlurView } from 'expo-blur';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { Easing, SlideInDown, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { scheduleOnRN } from 'react-native-worklets';
+import { Pressable, ScrollView, View } from 'react-native';
 import { applyAmountKey, groupAmount } from '@/domain/amountInput';
 import { recentRepeats, type Repeat } from '@/domain/captures';
 import { addDays, toISO, type YMD } from '@/domain/dates';
@@ -19,6 +14,7 @@ import { useMembers, useSortedCategories, useTable, useToday } from '@/data/hook
 import { Button, Txt, type IconName } from '@/ui/components/core';
 import { Sheet, toast } from '@/ui/components/feedback';
 import { ChipSelect } from '@/ui/components/forms';
+import { GlassSheet, RoundButton, useGlass } from '@/ui/components/GlassSheet';
 import { fonts, space, useTheme } from '@/ui/theme';
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'] as const;
@@ -51,7 +47,6 @@ const amountSize = (shown: string) => (shown.length <= 7 ? 56 : shown.length <= 
  */
 export default function QuickAdd() {
   const { colors, dark } = useTheme();
-  const insets = useSafeAreaInsets();
   const today = useToday();
   /** Opened straight after onboarding: nothing logged yet, so say what to do. */
   const { first } = useLocalSearchParams<{ first?: string }>();
@@ -113,18 +108,7 @@ export default function QuickAdd() {
     setTo(null);
   };
 
-  const drag = useSharedValue(0);
   const close = () => router.back();
-  const pan = Gesture.Pan()
-    .activeOffsetY(8)
-    .onUpdate((e) => {
-      drag.set(Math.max(0, e.translationY));
-    })
-    .onEnd((e) => {
-      if (e.translationY > 120 || e.velocityY > 900) scheduleOnRN(close);
-      else drag.set(withTiming(0, { duration: 160 }));
-    });
-  const sheetStyle = useAnimatedStyle(() => ({ transform: [{ translateY: drag.get() }] }));
 
   const onKey = (k: string) => {
     Haptics.selectionAsync().catch(() => {});
@@ -209,32 +193,11 @@ export default function QuickAdd() {
         : first && !raw
           ? 'Log the last thing you paid for'
           : 'Pick a category, or save without one';
-  const pillOn = { backgroundColor: colors.elevated, shadowColor: '#11182B', shadowOpacity: dark ? 0 : 0.1, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: dark ? 0 : 2 };
-  const track = dark ? colors.surfaceAlt : 'rgba(17,24,43,0.07)';
-  const glassKey = dark ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.62)';
-  const glassChip = dark ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.8)';
-  const hairline = dark ? 'rgba(255,255,255,0.12)' : 'rgba(17,24,43,0.08)';
+  const { track, chip: glassChip, key: glassKey, keyBorder, hairline, pillOn } = useGlass();
 
   return (
-    <View style={{ flex: 1, justifyContent: 'flex-end' }}>
-      <Pressable style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.overlay }} onPress={close} accessibilityLabel="Close" />
-      <GestureDetector gesture={pan}>
-        <Animated.View
-          entering={SlideInDown.duration(240).easing(Easing.out(Easing.cubic))}
-          style={[
-            { marginHorizontal: 8, marginBottom: Math.max(insets.bottom, 8), borderRadius: 38, borderWidth: 1, borderColor: dark ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.75)', overflow: 'hidden' },
-            { shadowColor: '#0A1028', shadowOpacity: 0.4, shadowRadius: 30, shadowOffset: { width: 0, height: -8 }, elevation: 16 },
-            sheetStyle,
-          ]}
-        >
-          {/* Frosted on iOS (the page shows through); the same tint without blur on Android. */}
-          {Platform.OS === 'ios' ? <BlurView tint={dark ? 'dark' : 'light'} intensity={60} style={StyleSheet.absoluteFill} /> : null}
-          <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: dark ? 'rgba(21,27,46,0.9)' : Platform.OS === 'ios' ? 'rgba(246,248,253,0.78)' : 'rgba(246,248,253,0.97)' }]} />
-          <View style={{ paddingHorizontal: space(2), paddingTop: space(1), paddingBottom: space(2), gap: space(1.5) }}>
-            <View style={{ alignItems: 'center' }}>
-              <View style={{ width: 36, height: 5, borderRadius: 3, backgroundColor: dark ? 'rgba(255,255,255,0.25)' : 'rgba(17,24,43,0.22)' }} />
-            </View>
-
+    <>
+      <GlassSheet onClose={close}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(1) }}>
               <RoundButton icon="close" label="Close" onPress={close} />
               <View accessibilityRole="tablist" style={{ flex: 1, height: 50, flexDirection: 'row', padding: 3, gap: 2, borderRadius: 25, backgroundColor: track }}>
@@ -357,7 +320,7 @@ export default function QuickAdd() {
                   onLongPress={k === 'del' ? () => setRaw('') : undefined}
                   accessibilityRole="button"
                   accessibilityLabel={k === 'del' ? 'Delete digit. Hold to clear' : k === '.' ? 'Decimal point' : k}
-                  style={({ pressed }) => ({ flexBasis: '30%', flexGrow: 1, height: 52, borderRadius: 18, borderWidth: 1, borderColor: dark ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.85)', alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? colors.surfaceAlt : glassKey })}
+                  style={({ pressed }) => ({ flexBasis: '30%', flexGrow: 1, height: 52, borderRadius: 18, borderWidth: 1, borderColor: keyBorder, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? colors.surfaceAlt : glassKey })}
                 >
                   {k === 'del' ? <Ionicons name="backspace-outline" size={24} color={colors.text} /> : <Txt style={{ fontWeight: fonts.medium, fontSize: 26, lineHeight: 32, fontVariant: ['tabular-nums'] }}>{k}</Txt>}
                 </Pressable>
@@ -377,9 +340,7 @@ export default function QuickAdd() {
             >
               <Txt style={{ fontWeight: fonts.semibold, fontSize: 17, color: amount ? colors.primaryText : colors.textMuted }}>{amount ? `${verb} ${formatINR(amount, { decimals: 'auto' })}` : 'Type an amount'}</Txt>
             </Pressable>
-          </View>
-        </Animated.View>
-      </GestureDetector>
+      </GlassSheet>
       <PaidWithSheet
         visible={choosing}
         title={moving ? 'Moved from' : type === 'income' ? 'Received in' : 'Paid with'}
@@ -388,7 +349,7 @@ export default function QuickAdd() {
         onClose={() => setChoosing(false)}
         onChange={(v) => setChosen(v)}
       />
-    </View>
+    </>
   );
 }
 
@@ -420,22 +381,6 @@ function PaidWithSheet({ visible, title, value, allowCard, onClose, onChange }: 
         ) : null}
       </View>
     </Sheet>
-  );
-}
-
-/** The round frosted button at either end of the sheet's header. */
-function RoundButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
-  const { colors, dark } = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      hitSlop={4}
-      style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: dark ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.85)', backgroundColor: pressed ? colors.surfaceAlt : dark ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.7)', alignItems: 'center', justifyContent: 'center' })}
-    >
-      <Ionicons name={icon} size={18} color={colors.text} />
-    </Pressable>
   );
 }
 

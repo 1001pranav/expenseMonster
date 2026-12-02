@@ -239,6 +239,7 @@ function App() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="add" options={{ presentation: 'transparentModal', animation: 'fade' }} />
         <Stack.Screen name="quick-add" options={{ presentation: 'transparentModal', animation: 'fade' }} />
+        <Stack.Screen name="pay" options={{ presentation: 'transparentModal', animation: 'fade' }} />
         <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
       </Stack>
       <ShareCatcher />
