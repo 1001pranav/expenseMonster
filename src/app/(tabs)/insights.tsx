@@ -14,7 +14,7 @@ import { Bars, HeatCalendar, LineChart, RankedBars, type Slice } from '@/ui/comp
 import { IconButton, Money, Row, Section, Txt, useMoneyText } from '@/ui/components/core';
 import { Segmented } from '@/ui/components/forms';
 import { TaxBody } from '../tax';
-import { Screen } from '@/ui/components/Screen';
+import { GlassButton, HeroScreen, HeroTabs } from '@/ui/components/Screen';
 import { fonts, space, useTheme } from '@/ui/theme';
 
 type Range = 'month' | 'quarter' | 'year';
@@ -148,7 +148,20 @@ export default function Insights() {
   })();
 
   return (
-    <Screen title="Insights" large tabBar right={<IconButton name="sparkles" label="Ask the assistant" onPress={() => router.push('/assistant')} />}>
+    <HeroScreen
+      title="Activity"
+      right={<GlassButton icon="sparkles" text="Ask" label="Ask the assistant" onPress={() => router.push('/assistant')} />}
+      hero={
+        <HeroTabs
+          value="insights"
+          onChange={(v) => v === 'list' && router.navigate('/activity')}
+          options={[
+            { value: 'list', label: 'Transactions' },
+            { value: 'insights', label: 'Insights' },
+          ]}
+        />
+      }
+    >
       <Segmented
         value={view}
         onChange={setView}
@@ -340,6 +353,6 @@ export default function Insights() {
           ) : null}
         </>
       )}
-    </Screen>
+    </HeroScreen>
   );
 }

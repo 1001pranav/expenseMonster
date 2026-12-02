@@ -16,7 +16,7 @@ import {
 } from 'react-native';
 import { formatINR, spokenINR, type FormatOptions, type Paise } from '@/domain/money';
 import { useStore } from '@/db/store';
-import { fonts, radius, shadow, space, type, useTheme, type Colors, type TypeVariant } from '../theme';
+import { fonts, radius, shade, shadow, space, type, useTheme, type Colors, type TypeVariant } from '../theme';
 import { Aurora, GradientTile } from './Aurora';
 
 export type IconName = ComponentProps<typeof Ionicons>['name'];
@@ -88,8 +88,8 @@ export function Card({ children, style, onPress, padded = true, tone }: { childr
   const hero = tone === 'primary';
   const bg = hero ? colors.heroBase : tone === 'alt' ? colors.surfaceAlt : colors.glass;
   const body = [
-    { backgroundColor: bg, borderRadius: radius.md, padding: padded ? space(2) : 0 },
-    hero ? { overflow: 'hidden' as const, padding: padded ? space(2.5) : 0 } : tone ? null : shadow(dark),
+    { backgroundColor: bg, borderRadius: radius.lg, padding: padded ? space(2) : 0 },
+    hero ? { overflow: 'hidden' as const, borderRadius: radius.xl, padding: padded ? space(2.5) : 0 } : tone ? null : shadow(dark),
     style,
   ];
   const content = hero ? (
@@ -113,9 +113,15 @@ export function Card({ children, style, onPress, padded = true, tone }: { childr
  * (late, due, money in, done), never what kind of thing a row is. `color` is accepted for older
  * call sites and ignored unless `soft` is false (a filled tile in that colour).
  */
-export function IconCircle({ name, size = 40, soft = true, state, ...rest }: { name: IconName; color?: string; size?: number; soft?: boolean; state?: 'expense' | 'warn' | 'income' | 'good' }) {
-  const { colors } = useTheme();
-  const tint = state ? { expense: [colors.expenseSoft, colors.expenseText], warn: [colors.warnSoft, colors.warnText], income: [colors.incomeSoft, colors.incomeText], good: [colors.goodSoft, colors.goodText] }[state] : null;
+export function IconCircle({ name, size = 40, soft = true, state, hue, ...rest }: { name: IconName; color?: string; size?: number; soft?: boolean; state?: 'expense' | 'warn' | 'income' | 'good'; /** A category's colour: a soft tile of it with a deep icon. State wins over it. */ hue?: string }) {
+  const { colors, dark } = useTheme();
+  const tint = state
+    ? { expense: [colors.expenseSoft, colors.expenseText], warn: [colors.warnSoft, colors.warnText], income: [colors.incomeSoft, colors.incomeText], good: [colors.goodSoft, colors.goodText] }[state]
+    : hue && /^#[0-9a-f]{6}$/i.test(hue)
+      ? dark
+        ? [`${hue}2E`, shade(hue, 0.35)]
+        : [shade(hue, 0.88), shade(hue, -0.4)]
+      : null;
   const bg = !soft && rest.color ? rest.color : (tint?.[0] ?? colors.surfaceAlt);
   const fg = !soft && rest.color ? '#fff' : (tint?.[1] ?? colors.textMuted);
   return (
@@ -165,7 +171,7 @@ export function Button({
         onPress();
       }}
       style={({ pressed }) => [
-        { height: h, borderRadius: size === 'sm' ? 12 : radius.md, backgroundColor: bg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: space(size === 'sm' ? 1.75 : 2.5), gap: 8 },
+        { height: h, borderRadius: radius.pill, backgroundColor: bg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: space(size === 'sm' ? 1.75 : 2.5), gap: 8 },
         (disabled || loading) && { opacity: 0.45 },
         pressed && { opacity: 0.8, transform: [{ scale: 0.98 }] },
         style,
@@ -209,7 +215,7 @@ export function IconButton({ name, onPress, label, color, size = 22, filled, dis
 export function Chip({ label, selected, onPress, icon, color, compact }: { label: string; selected?: boolean; onPress?: () => void; icon?: IconName; color?: string; compact?: boolean }) {
   const { colors } = useTheme();
   // A caller's colour (a member's, an SMS role's) tints only the icon: text stays on the AA pair.
-  const accent = colors.primaryOnSoft;
+  const accent = colors.primaryText;
   const glyph = icon ?? (selected ? 'checkmark' : undefined);
   return (
     <Pressable
@@ -224,8 +230,10 @@ export function Chip({ label, selected, onPress, icon, color, compact }: { label
           gap: 6,
           paddingHorizontal: compact ? 10 : 14,
           height: compact ? 40 : 44,
-          borderRadius: radius.sm,
-          backgroundColor: selected ? colors.primarySoft : colors.surfaceAlt,
+          borderRadius: radius.pill,
+          borderWidth: 1,
+          borderColor: selected ? colors.primary : colors.glassBorder,
+          backgroundColor: selected ? colors.primary : colors.surface,
         },
         pressed && { opacity: 0.75 },
       ]}
@@ -268,9 +276,11 @@ export function ListRow({
   chevron,
   leading,
   onLongPress,
+  iconHue,
 }: {
   icon?: IconName;
   iconColor?: string;
+  iconHue?: string;
   title: string;
   subtitle?: string | ReactNode;
   right?: ReactNode;
@@ -288,7 +298,7 @@ export function ListRow({
       accessibilityRole={onPress ? 'button' : undefined}
       style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfaceAlt }]}
     >
-      {leading ?? (icon ? <IconCircle name={icon} color={iconColor} /> : null)}
+      {leading ?? (icon ? <IconCircle name={icon} color={iconColor} hue={iconHue} size={36} /> : null)}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Txt variant="bodyStrong" numberOfLines={1}>
           {title}
@@ -310,20 +320,23 @@ export function ListRow({
 }
 
 /**
- * A flat group of rows: thin lines between them, no box (spec §3.3: cards only for things tapped
- * as one unit). Bleeds to the screen edges so rows keep their own 16 dp padding, like Activity.
+ * A group of rows on one white card, thin lines between them inset to the text (design round D:
+ * every list sits on a 22 dp card floating on the grey page).
  */
 export function List({ children, inset = space(2) + 40 + space(1.5) }: { children: ReactNode; inset?: number }) {
-  const { colors } = useTheme();
+  const { colors, dark } = useTheme();
   const items = Children.toArray(children).filter(Boolean);
+  if (!items.length) return null;
   return (
-    <View style={{ marginHorizontal: -space(2) }}>
-      {items.map((child, i) => (
-        <View key={i}>
-          {i ? <View style={{ height: 1, backgroundColor: colors.border, marginLeft: inset }} /> : null}
-          {child}
-        </View>
-      ))}
+    <View style={[{ backgroundColor: colors.surface, borderRadius: radius.lg }, shadow(dark)]}>
+      <View style={{ borderRadius: radius.lg, overflow: 'hidden' }}>
+        {items.map((child, i) => (
+          <View key={i}>
+            {i ? <View style={{ height: 1, backgroundColor: colors.border, marginLeft: inset }} /> : null}
+            {child}
+          </View>
+        ))}
+      </View>
     </View>
   );
 }
@@ -333,12 +346,12 @@ export function Section({ title, action, onAction, children, style }: { title?: 
     <View style={[{ gap: space(1.25) }, style]}>
       {title ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4 }}>
-          <Txt variant="caption" tone="faint" accessibilityRole="header" style={{ fontWeight: fonts.semibold, textTransform: 'uppercase', letterSpacing: 0.5, flexShrink: 1 }}>
+          <Txt variant="section" accessibilityRole="header" style={{ flexShrink: 1 }}>
             {title}
           </Txt>
           {action ? (
             <Pressable onPress={onAction} hitSlop={10} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}>
-              <Txt variant="small" tone="primary" style={{ fontWeight: fonts.semibold }}>
+              <Txt tone="primary" style={{ fontWeight: fonts.semibold, fontSize: 15 }}>
                 {action}
               </Txt>
             </Pressable>
@@ -400,5 +413,5 @@ export function Stat({ label, value, tone, compact }: { label: string; value: Pa
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: space(1.5), paddingVertical: space(1.25), paddingHorizontal: space(2), minHeight: 60 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space(1.5), paddingVertical: space(1.25), paddingHorizontal: space(2), minHeight: 64 },
 });

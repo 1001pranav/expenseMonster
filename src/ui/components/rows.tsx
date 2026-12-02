@@ -40,6 +40,7 @@ export function TxnRow({ t, cat, card, onPress }: { t: Transaction; cat?: Catego
       onPress={onPress ?? (() => router.push(`/txn/${t.id}`))}
       icon={icon}
       iconColor={color}
+      iconHue={t.type === 'income' ? colors.income : t.type === 'expense' ? cat?.color : undefined}
       title={txnTitle(t, cat, nameOf)}
       subtitle={
         <Row gap={0.75}>
@@ -53,7 +54,7 @@ export function TxnRow({ t, cat, card, onPress }: { t: Transaction; cat?: Catego
         </Row>
       }
       // Spending is the default, so it carries no minus sign; money in is marked with + and green.
-      right={<Money value={t.amount} tone={sign > 0 ? 'income' : sign === 0 ? 'muted' : 'default'} signed={sign > 0} />}
+      right={<Money value={t.amount} tone={sign > 0 ? 'income' : sign === 0 ? 'muted' : 'default'} signed={sign > 0} style={{ fontSize: 15 }} />}
     />
   );
 }
@@ -113,39 +114,54 @@ export function DueCard({ d, today, onPay }: { d: DueItem; today: YMD; onPay: ()
   );
 }
 
+/** A tile colour per kind of due, so a row reads at a glance; overdue turns it red whatever it is. */
+const DUE_HUE: Partial<Record<DueItem['kind'], string>> = {
+  emi: '#6D4FD1',
+  bill: '#D18A00',
+  enter_bill: '#D18A00',
+  prepaid: '#1696A3',
+  lpg: '#D9661F',
+  policy: '#1F9A5F',
+  lent: '#1F9A5F',
+  income: '#1F9A5F',
+};
+
 export function DueRow({ d, today, onPay }: { d: DueItem; today: YMD; onPay: () => void }) {
   const { colors } = useTheme();
   const late = d.state === 'overdue';
-  const when = late ? `Was due ${formatDay(d.date)}` : `${relativeDay(d.date, today)}, ${formatDay(d.date)}`;
+  const lateBy = late ? -diffDays(d.date, today) : 0;
+  const when = late ? (lateBy <= 1 ? 'Overdue since yesterday' : `Overdue by ${lateBy} days`) : `${d.subtitle ? `${d.subtitle} · ` : ''}${relativeDay(d.date, today)}, ${formatDay(d.date)}`;
   const action = d.kind === 'enter_bill' ? 'Enter' : d.incoming ? 'Received' : 'Pay';
+  // Late or due this week: a filled button; later: a soft one.
+  const strong = late || d.state === 'due';
   return (
     <ListRow
       onPress={() => router.push(d.href as never)}
-      leading={<IconCircle name={d.icon as IconName} state={late ? 'expense' : undefined} />}
+      leading={<IconCircle name={d.icon as IconName} state={late ? 'expense' : undefined} hue={DUE_HUE[d.kind]} size={36} />}
       title={d.title}
       subtitle={
-        <Txt variant="small" tone="muted" numberOfLines={1}>
-          <Txt variant="small" tone={late ? 'expense' : d.state === 'due' ? 'warn' : 'muted'} style={late || d.state === 'due' ? { fontWeight: fonts.bold } : undefined}>
+        <Row gap={0.5}>
+          {late ? <Ionicons name="alert-circle" size={13} color={colors.expenseText} /> : null}
+          <Txt variant="small" tone={late ? 'expense' : d.state === 'due' ? 'warn' : 'faint'} numberOfLines={1} style={{ flexShrink: 1, fontSize: 13, lineHeight: 18, fontWeight: late ? fonts.semibold : fonts.regular }}>
             {when}
           </Txt>
-          {d.subtitle ? `, ${d.subtitle}` : ''}
-        </Txt>
+        </Row>
       }
       right={
-        <View style={{ alignItems: 'flex-end', gap: 6 }}>
-          {d.amount ? <Money value={d.amount} tone={d.incoming ? 'income' : 'default'} /> : null}
+        <Row gap={1.5}>
+          {d.amount ? <Money value={d.amount} tone={d.incoming ? 'income' : 'default'} signed={d.incoming} style={{ fontSize: 15 }} /> : null}
           <Pressable
             onPress={onPay}
             hitSlop={6}
             accessibilityRole="button"
             accessibilityLabel={`${action} ${d.title}`}
-            style={({ pressed }) => ({ height: 34, paddingHorizontal: 14, borderRadius: 12, justifyContent: 'center', backgroundColor: late ? colors.primary : 'transparent', borderWidth: late ? 0 : 1.5, borderColor: colors.primary, opacity: pressed ? 0.7 : 1 })}
+            style={({ pressed }) => ({ height: 32, minWidth: 54, paddingHorizontal: 12, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: strong ? colors.primary : colors.primarySoft, opacity: pressed ? 0.7 : 1 })}
           >
-            <Txt variant="small" style={{ color: late ? colors.primaryText : colors.primary, fontWeight: fonts.bold }}>
+            <Txt variant="small" style={{ color: strong ? colors.primaryText : colors.primaryOnSoft, fontWeight: fonts.semibold }}>
               {action}
             </Txt>
           </Pressable>
-        </View>
+        </Row>
       }
     />
   );

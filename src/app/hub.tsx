@@ -29,7 +29,6 @@ export default function Hub() {
   const txns = useTable('transactions');
   const accounts = useTable('accounts');
   const incomes = useTable('incomes');
-  const goals = useTable('goals');
   const identity = useStore((s) => s.identity);
   const settings = useStore((s) => s.settings);
   const balances = useMemo(() => memberBalances(txns), [txns]);
@@ -143,10 +142,6 @@ export default function Hub() {
           <ListRow icon="pricetags-outline" title="Categories and rules" subtitle="Hide, merge, reorder; file payees automatically" chevron onPress={() => router.push('/categories')} />
           <ListRow icon="business-outline" title="Accounts and wallets" subtitle={accounts.length ? `${accounts.length} added` : 'Optional: helps match bank SMS'} chevron onPress={() => router.push('/accounts')} />
           <ListRow icon="wallet-outline" title="Regular income" subtitle={incomes.length ? `${incomes.length} added` : 'Salary, or rent you receive'} chevron onPress={() => router.push('/income')} />
-          <ListRow icon="trending-up-outline" title="Investments" subtitle="Gold, shares, funds… by person and joint" chevron onPress={() => router.push('/investments')} />
-          <ListRow icon="flag-outline" title="Goals and retirement" subtitle={goals.length ? `${goals.length} ${goals.length === 1 ? 'goal' : 'goals'}` : 'What you’re saving for, and how much to retire'} chevron onPress={() => router.push('/goals')} />
-          <ListRow icon="shield-outline" title="Risk check" subtitle="What could hurt your finances, and what to do" chevron onPress={() => router.push('/risks')} />
-          <ListRow icon="receipt-outline" title="Tax saver" subtitle="Deductions this year, old regime" chevron onPress={() => router.push('/tax')} />
           <ListRow icon="school-outline" title="Learn" subtitle="Short lessons on money, with your own numbers" chevron onPress={() => router.push('/learn')} />
         </List>
         <PaydaySheet visible={paydaySheet} onClose={() => setPaydaySheet(false)} />

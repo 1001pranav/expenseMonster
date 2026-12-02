@@ -1,20 +1,38 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useId, type ReactNode } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { useTheme, type GradientName } from '../theme';
 import type { IconName } from './core';
 
 /**
- * The hero surface (lock screen, onboarding, hero cards): one flat ink-blue colour. White text sits
- * on it at well over 4.5:1. The name and `variant` are kept so call sites don't change.
+ * The hero surface (each tab's header, lock screen, onboarding): deep navy lit by a cobalt glow from
+ * the top right and a teal one from the lower left. White text sits on the darkest of it at well
+ * over 4.5:1, and on the frosted cards (navy at 22% over it) too. `calm` drops the teal glow.
  */
-export function Aurora(_: { variant?: 'default' | 'calm' }) {
+export function Aurora({ variant = 'default' }: { variant?: 'default' | 'calm' }) {
   const { colors } = useTheme();
-  return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.heroBase }]} />;
+  const id = useId().replace(/:/g, '');
+  return (
+    <Svg pointerEvents="none" style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none">
+      <Defs>
+        <RadialGradient id={`${id}a`} cx="100%" cy="0%" rx="90%" ry="60%" fx="100%" fy="0%">
+          <Stop offset="0" stopColor={colors.heroGlow} stopOpacity={0.85} />
+          <Stop offset="0.6" stopColor={colors.heroGlow} stopOpacity={0} />
+        </RadialGradient>
+        <RadialGradient id={`${id}b`} cx="0%" cy="62%" rx="80%" ry="55%" fx="0%" fy="62%">
+          <Stop offset="0" stopColor={colors.heroGlow2} stopOpacity={0.45} />
+          <Stop offset="0.65" stopColor={colors.heroGlow2} stopOpacity={0} />
+        </RadialGradient>
+      </Defs>
+      <Rect x={0} y={0} width="100%" height="100%" fill={colors.heroBase} />
+      {variant === 'calm' ? null : <Rect x={0} y={0} width="100%" height="100%" fill={`url(#${id}b)`} />}
+      <Rect x={0} y={0} width="100%" height="100%" fill={`url(#${id}a)`} />
+    </Svg>
+  );
 }
 
-/** The page behind every screen: plain paper, no glows. */
+/** The page behind every screen: plain cool grey. */
 export function Backdrop() {
   const { colors } = useTheme();
   return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.bg }]} />;
