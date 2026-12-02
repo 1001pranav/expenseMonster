@@ -16,7 +16,7 @@ import { GlassButton, HeroCard, HeroTabs, HeroTop, ON_HERO, ON_HERO_MUTED, TAB_B
 import { Ionicons } from '@expo/vector-icons';
 import { SwipeRow } from '@/ui/components/SwipeRow';
 import { useSmsRefresh } from '@/ui/hooks/useSmsRefresh';
-import { fonts, space, useTheme } from '@/ui/theme';
+import { fonts, radius, space, useTheme } from '@/ui/theme';
 
 /** "pick": a day or a range picked on one calendar (domain/datePick.ts). */
 type PeriodKind = 'month' | 'pick' | 'last30' | 'all';
@@ -267,28 +267,40 @@ export default function Activity() {
         initialNumToRender={20}
         contentContainerStyle={{ flexGrow: 1, backgroundColor: colors.bg, paddingBottom: TAB_BAR_SPACE + insets.bottom }}
         renderSectionHeader={({ section }) => (
-          <Row style={{ justifyContent: 'space-between', paddingHorizontal: space(2), paddingTop: space(2), paddingBottom: space(0.75), backgroundColor: colors.bg }}>
-            <Txt variant="h3" style={{ fontSize: 17 }}>
+          <Row gap={1.5} style={{ justifyContent: 'space-between', alignItems: 'baseline', paddingHorizontal: space(2) + 4, paddingTop: space(2.5), paddingBottom: space(1), backgroundColor: colors.bg }}>
+            <Txt variant="h3" accessibilityRole="header" style={{ fontSize: 17, flexShrink: 1 }} numberOfLines={1}>
               {dayLabel(section.title)}
             </Txt>
-            {flow === 'income' ? (
-              section.in ? <Txt variant="caption" tone="income" style={{ fontWeight: fonts.semibold, fontVariant: ['tabular-nums'] }}>{`+${money(section.in, { decimals: 'auto' })}`}</Txt> : null
-            ) : section.out ? (
-              <Txt variant="caption" tone="faint" style={{ fontWeight: fonts.semibold, fontVariant: ['tabular-nums'] }}>{money(section.out, { decimals: 'auto' })}</Txt>
-            ) : null}
+            <Txt variant="small" tone="faint" style={{ fontSize: 13, fontVariant: ['tabular-nums'] }} numberOfLines={1}>
+              {[flow !== 'income' && section.out ? `${money(section.out, { decimals: 'auto' })} out` : null, flow !== 'expense' && section.in ? `+${money(section.in, { decimals: 'auto' })} in` : null].filter(Boolean).join(' · ')}
+            </Txt>
           </Row>
         )}
-        renderItem={({ item, index }) => (
-          <View>
-            {/* Hairline inset to the text, not a card per day. */}
-            {index ? <View style={{ height: 1, backgroundColor: colors.border, marginLeft: space(2) + 40 + space(1.5) }} /> : null}
-            <SwipeRow right={[{ label: 'Delete', icon: 'trash', color: colors.expenseText, onPress: () => onDelete(item.id) }]}>
-              <View style={{ backgroundColor: colors.bg }}>
-                <TxnRow t={item} cat={cats.get(item.categoryId ?? '')} card={cards.find((c) => c.id === item.cardId)} />
-              </View>
-            </SwipeRow>
-          </View>
-        )}
+        renderItem={({ item, index, section }) => {
+          // Each day is one white card: the first row rounds its top corners, the last its bottom.
+          const first = index === 0;
+          const last = index === section.data.length - 1;
+          return (
+            <View
+              style={{
+                marginHorizontal: space(2),
+                backgroundColor: colors.surface,
+                overflow: 'hidden',
+                borderTopLeftRadius: first ? radius.lg : 0,
+                borderTopRightRadius: first ? radius.lg : 0,
+                borderBottomLeftRadius: last ? radius.lg : 0,
+                borderBottomRightRadius: last ? radius.lg : 0,
+              }}
+            >
+              {first ? null : <View style={{ height: 1, backgroundColor: colors.border, marginLeft: space(2) + 36 + space(1.5) }} />}
+              <SwipeRow right={[{ label: 'Delete', icon: 'trash', color: colors.expenseText, onPress: () => onDelete(item.id) }]}>
+                <View style={{ backgroundColor: colors.surface }}>
+                  <TxnRow t={item} cat={cats.get(item.categoryId ?? '')} card={cards.find((c) => c.id === item.cardId)} />
+                </View>
+              </SwipeRow>
+            </View>
+          );
+        }}
         ListEmptyComponent={
           <EmptyState
             icon={query ? 'search' : 'receipt-outline'}
