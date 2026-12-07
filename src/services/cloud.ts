@@ -9,7 +9,7 @@ import { SUPABASE } from '@/config/supabase';
 import { logFailure, logWarn } from './diagnostics';
 import { getHouseholdKey } from './secure';
 import { whenSyncReleased } from './syncHold';
-import { applyRecords, loadConflicts, type PulledRecord } from './sync';
+import { applyRecords, loadConflicts, tidyConflicts, type PulledRecord } from './sync';
 
 /**
  * Optional cloud sync through a Supabase project, one encrypted server row per household record
@@ -162,7 +162,8 @@ async function pull(space: Space, rules: SpaceRules): Promise<Omit<CloudResult, 
     await setMeta(cursorKey(space), String(cursor));
     if (page.length < PAGE) break;
   }
-  return { received, unreadable, held, setAside, pendingConflicts: (await loadConflicts()).length };
+  // Re-checked even when nothing new arrived: a conflict can stop mattering after an edit here.
+  return { received, unreadable, held, setAside, pendingConflicts: await tidyConflicts() };
 }
 
 /**

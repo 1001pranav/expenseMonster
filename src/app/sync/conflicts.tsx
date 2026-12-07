@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { changedFields } from '@/domain/sync/merge';
 import type { BaseRow } from '@/domain/types';
-import { loadConflicts, resolveConflicts, type PendingConflict } from '@/services/sync';
+import { loadConflicts, resolveConflicts, tidyConflicts, type PendingConflict } from '@/services/sync';
 import { Button, Card, EmptyState, Pill, Row, Txt } from '@/ui/components/core';
 import { toast } from '@/ui/components/feedback';
 import { Screen } from '@/ui/components/Screen';
@@ -16,7 +16,8 @@ const rec = (r: BaseRow) => r as unknown as Record<string, unknown>;
 export default function Conflicts() {
   const { colors } = useTheme();
   const [list, setList] = useState<PendingConflict[]>([]);
-  const reload = useCallback(() => loadConflicts().then(setList), []);
+  // Re-checked on open: entries that since converged, or that this phone never edited, drop out.
+  const reload = useCallback(() => tidyConflicts().then(loadConflicts).then(setList), []);
   useEffect(() => {
     reload();
   }, [reload]);
