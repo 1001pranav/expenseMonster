@@ -1,19 +1,22 @@
 import { router } from 'expo-router';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { budgetLimit, committedDues, cycleUsage, safeToSpend } from '@/domain/budget';
 import { cycleLabel } from '@/domain/cycle';
 import { splitCaptures } from '@/domain/captures';
-import { addDays, diffDays, parts, type YMD } from '@/domain/dates';
+import { addDays, diffDays, parts } from '@/domain/dates';
+import { weekByDay } from '@/domain/spendViews';
 import { comparableChange, dayTotals, rangeTotals } from '@/domain/transactions';
-import type { Transaction } from '@/domain/types';
 import { saveSettings } from '@/db/repo';
-import { useStore } from '@/db/store';
-import { useCategoryMap, useConfirmed, useCycle, useDues, useMembers, usePending, useSelfId, useTable, useToday } from '@/data/hooks';
+import { HOME_TABS, useStore, type HomeTab } from '@/db/store';
+import { useCategoryMap, useConfirmed, useCycle, useDues, useMembers, usePayday, usePending, useSelfId, useTable, useToday } from '@/data/hooks';
 import { Ionicons } from '@expo/vector-icons';
 import { Card, IconButton, IconCircle, List, Money, ProgressBar, Row, Txt, useMoneyText, type IconName } from '@/ui/components/core';
 import { formatINR, spokenINR } from '@/domain/money';
+import { logFailure } from '@/services/diagnostics';
 import { smsCaptureAvailable } from '@/services/smsInbox';
+import { Segmented } from '@/ui/components/forms';
+import { CategoryView, FamilyView, WeekView } from '@/ui/components/MonthViews';
 import { DueRow, TxnRow, openPay } from '@/ui/components/rows';
 import { GlassButton, HeroCard, HeroScreen, ON_HERO, ON_HERO_MUTED } from '@/ui/components/Screen';
 import { useSmsRefresh } from '@/ui/hooks/useSmsRefresh';
@@ -38,6 +41,7 @@ export default function Home() {
   const selfId = useSelfId();
   const pending = usePending();
   const cycle = useCycle();
+  const payday = usePayday();
   // Pull down to check bank SMS now (only once SMS reading is set up).
   const sms = useSmsRefresh();
   // Far enough to reach the period's end (for safe-to-spend); the list shows the next 15 days.
@@ -50,11 +54,31 @@ export default function Home() {
   const monthName = MONTH_NAMES[parts(`${cycle.key}-01`).m - 1];
   const calendar = parts(cycle.start).d === 1;
   const periodName = calendar ? monthName : cycleLabel(cycle);
+  // "by this day in November" for calendar months; a payday period says "last period" instead.
+  const prevName = calendar ? MONTH_NAMES[(parts(`${cycle.key}-01`).m + 10) % 12] : null;
+  // The month card's view: the one chosen last time, opened again (Settings › homeTab). Family needs a second member.
+  const family = members.length > 1;
+  const [picked, setPicked] = useState<HomeTab>(settings.homeTab);
+  const tab: HomeTab = HOME_TABS.includes(picked) && (picked !== 'family' || family) ? picked : 'overview';
+  const pickTab = (next: HomeTab) => {
+    setPicked(next);
+    saveSettings({ homeTab: next }).catch((e) => logFailure('home: could not keep the chosen tab', e, 'warn'));
+  };
+  const tabOptions: { value: HomeTab; label: string }[] = [
+    { value: 'overview', label: 'Overview' },
+    { value: 'categories', label: 'Categories' },
+    { value: 'week', label: 'This week' },
+    ...(family ? [{ value: 'family' as const, label: 'Family' }] : []),
+  ];
   const totals = useMemo(() => rangeTotals(confirmed, cycle.start, cycle.end), [confirmed, cycle]);
   const todays = useMemo(() => dayTotals(confirmed, today), [confirmed, today]);
   const budgetTotal = useMemo(() => budgetLimit(cycleUsage(budgets, confirmed, cycle)), [budgets, confirmed, cycle]);
   const recent = useMemo(() => all.filter((t) => t.status !== 'rejected').slice(0, 3), [all]);
-  const week = useMemo(() => weekSoFar(confirmed, today), [confirmed, today]);
+  // This week so far against the same weekdays last week (the This week tab shows it day by day).
+  const week = useMemo(() => {
+    const w = weekByDay(confirmed, today);
+    return { spent: w.spent, change: comparableChange(w.spent, w.sameDaysLastWeek) };
+  }, [confirmed, today]);
   const reviewCount = pending.transactions.length + pending.bills.length;
   const fromSms = useMemo(() => pending.transactions.filter((t) => t.source === 'sms'), [pending.transactions]);
   const smsReady = useMemo(() => splitCaptures(fromSms).ready.length, [fromSms]);
@@ -130,7 +154,14 @@ export default function Home() {
             {daysLeft === 1 ? 'Last day' : `${daysLeft} days left`}
           </Txt>
         </Row>
-        {budgetTotal ? (
+        <Segmented value={tab} onChange={pickTab} options={tabOptions} />
+        {tab === 'categories' ? (
+          <CategoryView txns={confirmed} cycle={cycle} today={today} payday={payday} cats={cats} periodName={periodName} prevName={prevName} />
+        ) : tab === 'week' ? (
+          <WeekView txns={confirmed} today={today} />
+        ) : tab === 'family' ? (
+          <FamilyView txns={confirmed} cycle={cycle} members={members} selfId={selfId} periodName={periodName} />
+        ) : budgetTotal ? (
           <>
             <MonthBar budget={budgetTotal} spent={totals.expense} due={committed} colors={colors} />
             <Row gap={1.5} style={{ alignItems: 'flex-start' }}>
@@ -280,20 +311,6 @@ function StatusLine({ safe, spent, payments, money, monthName }: { safe: ReturnT
       </Txt>
     </Row>
   );
-}
-
-/** Expense spent Monday→today, and the change against the same weekdays last week. */
-function weekSoFar(txns: Transaction[], today: YMD) {
-  const { y, m, d } = parts(today);
-  const sinceMonday = (new Date(y, m - 1, d).getDay() + 6) % 7;
-  let spent = 0;
-  let before = 0;
-  for (let i = 0; i <= sinceMonday; i++) {
-    const day = addDays(today, -i);
-    spent += dayTotals(txns, day).expense;
-    before += dayTotals(txns, addDays(day, -7)).expense;
-  }
-  return { spent, change: comparableChange(spent, before) };
 }
 
 function SectionHead({ title, right, action, onAction }: { title: string; right?: string; action?: string; onAction?: () => void }) {

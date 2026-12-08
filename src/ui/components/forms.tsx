@@ -152,7 +152,7 @@ export function SwitchRow({ label, description, value, onChange, icon }: { label
 export function Segmented<T extends string>({ options, value, onChange }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
   const { colors, dark } = useTheme();
   return (
-    <View style={{ flexDirection: 'row', backgroundColor: dark ? colors.surfaceAlt : 'rgba(17,24,43,0.07)', borderRadius: radius.pill, padding: 3, gap: 2 }}>
+    <View accessibilityRole="tablist" style={{ flexDirection: 'row', backgroundColor: dark ? colors.surfaceAlt : 'rgba(17,24,43,0.07)', borderRadius: radius.pill, padding: 3, gap: 2 }}>
       {options.map((o) => {
         const active = o.value === value;
         return (
@@ -166,7 +166,8 @@ export function Segmented<T extends string>({ options, value, onChange }: { opti
               active && !dark ? { shadowColor: '#11182B', shadowOpacity: 0.1, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 } : null,
             ]}
           >
-            <Txt variant="small" tone={active ? 'default' : 'muted'} numberOfLines={1} style={{ fontWeight: active ? fonts.semibold : fonts.medium }}>
+            {/* Four labels share a 360 dp phone's card: shrink one that doesn't fit rather than cut it off. */}
+            <Txt variant="small" tone={active ? 'default' : 'muted'} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontWeight: active ? fonts.semibold : fonts.medium, paddingHorizontal: 4 }}>
               {o.label}
             </Txt>
           </Pressable>

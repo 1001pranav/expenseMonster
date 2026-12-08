@@ -3,7 +3,7 @@ import { Pressable, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, G, Line, Path, Rect, Defs, LinearGradient, Stop } from 'react-native-svg';
 import { formatINR, type Paise } from '@/domain/money';
 import { useStore } from '@/db/store';
-import { radius, space, useTheme } from '../theme';
+import { fonts, radius, space, useTheme } from '../theme';
 import { Money, Row, Txt } from './core';
 
 /** Hand-rolled SVG charts: small, themeable, no extra native dependency. */
@@ -140,7 +140,7 @@ export function RankedBars({ slices, onSelect, initial = 6 }: { slices: Slice[];
             key={s.key}
             onPress={onSelect ? () => onSelect(s.key) : undefined}
             disabled={!onSelect}
-            accessibilityRole="button"
+            accessibilityRole={onSelect ? 'button' : undefined}
             accessibilityLabel={`${s.label} ${formatINR(s.value)}, ${share} percent`}
             style={({ pressed }) => ({ gap: 6, opacity: pressed ? 0.6 : 1 })}
           >
@@ -177,17 +177,21 @@ export interface BarDatum {
   label: string;
   /** Shown above the chart when the bar is tapped, e.g. "Oct 2026". Defaults to the label. */
   tooltip?: string;
-  values: number[];
+  /** One per series; null for a value that doesn't exist yet (a day still to come), shown as a dash. */
+  values: (number | null)[];
 }
 
-/** Grouped (or single) vertical bars with tap-to-inspect. */
-export function Bars({ data, colors: seriesColors, height = 160, legend, highlightLast }: { data: BarDatum[]; colors: string[]; height?: number; legend?: string[]; highlightLast?: boolean }) {
+/**
+ * Grouped (or single) vertical bars with tap-to-inspect. `current` marks one bar's label as now
+ * ("Today") without dimming the others, as `highlightLast` does.
+ */
+export function Bars({ data, colors: seriesColors, height = 160, legend, highlightLast, current }: { data: BarDatum[]; colors: string[]; height?: number; legend?: string[]; highlightLast?: boolean; current?: number }) {
   const { colors } = useTheme();
   const { width: screen } = useWindowDimensions();
   const hidden = useStore((s) => s.settings.hideAmounts);
   const width = screen - space(8);
   const [active, setActive] = useState<number | null>(null);
-  const max = Math.max(1, ...data.flatMap((d) => d.values));
+  const max = Math.max(1, ...data.flatMap((d) => d.values.map((v) => v ?? 0)));
   const groupW = width / Math.max(data.length, 1);
   const series = data[0]?.values.length ?? 1;
   const barW = Math.min(18, (groupW * 0.7) / series);
@@ -206,7 +210,7 @@ export function Bars({ data, colors: seriesColors, height = 160, legend, highlig
           {data[active].values.map((v, i) => (
             <Row key={i} gap={0.5}>
               <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: seriesColors[i] }} />
-              <Txt variant="small">{hidden ? '••••' : formatINR(v, { compact: true })}</Txt>
+              <Txt variant="small">{v === null ? '–' : hidden ? '••••' : formatINR(v, { compact: true })}</Txt>
             </Row>
           ))}
         </Row>
@@ -231,7 +235,8 @@ export function Bars({ data, colors: seriesColors, height = 160, legend, highlig
           const dim = (active !== null && active !== gi) || (highlightLast && active === null && gi !== data.length - 1);
           return (
             <G key={d.key} opacity={dim ? 0.45 : 1}>
-              {d.values.map((v, si) => {
+              {d.values.map((value, si) => {
+                const v = value ?? 0;
                 const h = Math.max(v > 0 ? 3 : 0, (v / max) * (chartH - 6));
                 return <Rect key={si} x={x0 + si * (barW + 3)} y={chartH - h} width={barW} height={h} rx={Math.min(5, barW / 2)} fill={seriesColors[si]} />;
               })}
@@ -243,7 +248,7 @@ export function Bars({ data, colors: seriesColors, height = 160, legend, highlig
       <View style={{ width, height: 16, marginTop: -20 }}>
         {data.map((d, i) =>
           labelled(i) || active === i ? (
-            <Txt key={d.key} variant="caption" tone={active === i ? 'default' : 'faint'} style={{ position: 'absolute', left: i * groupW + groupW / 2 - 24, width: 48, textAlign: 'center' }} numberOfLines={1}>
+            <Txt key={d.key} variant="caption" tone={active === i || current === i ? 'default' : 'faint'} style={{ position: 'absolute', left: i * groupW + groupW / 2 - 24, width: 48, textAlign: 'center', fontWeight: current === i ? fonts.bold : undefined }} numberOfLines={1}>
               {d.label}
             </Txt>
           ) : null,
