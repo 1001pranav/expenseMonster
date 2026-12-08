@@ -2,26 +2,37 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { applyAmountKey, groupAmount } from '@/domain/amountInput';
 import { recentRepeats, type Repeat } from '@/domain/captures';
 import { addDays, toISO, type YMD } from '@/domain/dates';
 import { formatINR } from '@/domain/money';
 import { lastPayment, predictCategory } from '@/domain/quickAdd';
-import type { Loan, PayMethod, TxnType } from '@/domain/types';
+import type { Category, Loan, PayMethod, TxnType } from '@/domain/types';
 import { deleteTransaction, saveTransaction } from '@/data/actions';
 import { CATEGORY_FOR } from '@/db/seed';
+import { useStore } from '@/db/store';
 import { useDues, useMembers, useSortedCategories, useTable, useToday } from '@/data/hooks';
 import { Button, Txt, type IconName } from '@/ui/components/core';
 import { Sheet, toast } from '@/ui/components/feedback';
-import { ChipSelect } from '@/ui/components/forms';
+import { FitRows } from '@/ui/components/FitRows';
+import { ChipSelect, TextField } from '@/ui/components/forms';
 import { GlassSheet, RoundButton, useGlass } from '@/ui/components/GlassSheet';
+import { Tile, TileGrid } from '@/ui/components/tiles';
 import { fonts, space, useTheme } from '@/ui/theme';
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'] as const;
 const METHOD_LABEL: Record<PayMethod, string> = { upi: 'UPI', bank: 'Bank', cash: 'Cash', card: 'Card', wallet: 'Wallet' };
-/** Chips shown before "More": one row and a bit on a 360 dp phone, so the keypad stays in view. */
-const TOP_CATS = 5;
+/**
+ * Height of the sheet without its category chips (dp): header 50, amount 108, paid-with row 50,
+ * keypad 232, Save 56, the handle, paddings and gaps. Two rows of chips are shown only when the
+ * whole sheet still fits under the status bar with them, so the keypad and Save never get pushed off.
+ */
+const SHEET_WITHOUT_CHIPS = 599;
+const CHIP_ROW = 36;
+/** The "which loan" row under the chips (EMI & loans), with its gap. */
+const LOAN_ROW = 52;
 
 type Mode = Extract<TxnType, 'expense' | 'income' | 'transfer'>;
 const MODES: { value: Mode; label: string }[] = [
@@ -64,7 +75,8 @@ export default function QuickAdd() {
   const [raw, setRaw] = useState('');
   const [date, setDate] = useState<YMD>(today);
   const [saving, setSaving] = useState(false);
-  const [showAll, setShowAll] = useState(false);
+  /** The full category list, with search, opened from the "All" chip. */
+  const [allOpen, setAllOpen] = useState(false);
 
   const categories = useSortedCategories(kind);
   // Worked out once per opening (and per type): the guess must not jump while the user types.
@@ -86,11 +98,6 @@ export default function QuickAdd() {
   const amount = Math.round(Number(raw || '0') * 100);
   const shown = raw ? groupAmount(raw) : '0';
   const size = amountSize(shown);
-  const ordered = useMemo(() => {
-    const first = categories.find((c) => c.id === categoryId);
-    return first ? [first, ...categories.filter((c) => c.id !== first.id)] : categories;
-  }, [categories, categoryId]);
-  const chips = showAll ? ordered : ordered.slice(0, TOP_CATS);
   const catName = categories.find((c) => c.id === categoryId)?.name;
 
   // "EMI & loans": which loan this pays, so the loan's paid count moves on, as "Mark paid" does.
@@ -119,6 +126,16 @@ export default function QuickAdd() {
     setTimeout(() => router.push('/loan/new'), 10);
   };
 
+  // Category chips wrap into two rows (one on a short screen) and end with "All", never a sideways slider.
+  const { height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const room = height - insets.top - Math.max(insets.bottom, 8) - 8;
+  const chipRows = room >= SHEET_WITHOUT_CHIPS + (emiCat ? LOAN_ROW : 0) + 2 * CHIP_ROW + 8 ? 2 : 1;
+  const pickCategory = (id: string) => {
+    setPicked(id === categoryId ? '' : id);
+    setLoanId(null);
+  };
+
   const payLabel =
     pay.method === 'card'
       ? (liveCards.find((c) => c.id === pay.cardId)?.name ?? 'Card')
@@ -130,7 +147,6 @@ export default function QuickAdd() {
     Haptics.selectionAsync().catch(() => {});
     setType(next);
     setPicked(null);
-    setShowAll(false);
     setChosen(null);
     setTo(null);
     setLoanId(null);
@@ -299,34 +315,24 @@ export default function QuickAdd() {
               )}
             </View>
 
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ marginHorizontal: -space(2), flexGrow: 0 }} contentContainerStyle={{ gap: space(1), paddingHorizontal: space(2) }}>
-              {moving ? (
-                <>
-                  {liveCards.map((c) => (
-                    <CatChip key={c.id} label={`Pay ${c.name}`} on={to === c.id} onPress={() => setTo(to === c.id ? null : c.id)} idle={glassChip} hairline={hairline} />
-                  ))}
-                  <CatChip label="Another account" on={to === OTHER_ACCOUNT} onPress={() => setTo(to === OTHER_ACCOUNT ? null : OTHER_ACCOUNT)} idle={glassChip} hairline={hairline} />
-                  {members.length > 1 ? <CatChip label="Family member…" on={false} onPress={moreDetails} idle={glassChip} hairline={hairline} /> : null}
-                </>
-              ) : (
-                <>
-                  {chips.map((c) => (
-                    <CatChip
-                      key={c.id}
-                      label={c.name}
-                      on={c.id === categoryId}
-                      onPress={() => {
-                        setPicked(c.id === categoryId ? '' : c.id);
-                        setLoanId(null);
-                      }}
-                      idle={glassChip}
-                      hairline={hairline}
-                    />
-                  ))}
-                  {categories.length > TOP_CATS ? <CatChip label={showAll ? 'Fewer' : 'More…'} dashed on={false} onPress={() => setShowAll((v) => !v)} idle="transparent" hairline={colors.borderStrong} /> : null}
-                </>
-              )}
-            </ScrollView>
+            {moving ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ marginHorizontal: -space(2), flexGrow: 0 }} contentContainerStyle={{ gap: space(1), paddingHorizontal: space(2) }}>
+                {liveCards.map((c) => (
+                  <CatChip key={c.id} label={`Pay ${c.name}`} on={to === c.id} onPress={() => setTo(to === c.id ? null : c.id)} idle={glassChip} hairline={hairline} />
+                ))}
+                <CatChip label="Another account" on={to === OTHER_ACCOUNT} onPress={() => setTo(to === OTHER_ACCOUNT ? null : OTHER_ACCOUNT)} idle={glassChip} hairline={hairline} />
+                {members.length > 1 ? <CatChip label="Family member…" on={false} onPress={moreDetails} idle={glassChip} hairline={hairline} /> : null}
+              </ScrollView>
+            ) : (
+              <FitRows
+                items={categories}
+                keyOf={(c) => c.id}
+                pinned={categoryId}
+                rows={chipRows}
+                render={(c) => <CatChip label={c.name} on={c.id === categoryId} onPress={() => pickCategory(c.id)} idle={glassChip} hairline={hairline} />}
+                tail={<AllChip count={categories.length} onPress={() => setAllOpen(true)} />}
+              />
+            )}
 
             {emiCat ? (
               <ScrollView
@@ -402,6 +408,19 @@ export default function QuickAdd() {
               <Txt style={{ fontWeight: fonts.semibold, fontSize: 17, color: amount ? colors.primaryText : colors.textMuted }}>{amount ? `${verb} ${formatINR(amount, { decimals: 'auto' })}` : 'Type an amount'}</Txt>
             </Pressable>
       </GlassSheet>
+      <CategorySheet
+        visible={allOpen}
+        title={income ? 'Income category' : 'Expense category'}
+        categories={categories}
+        selected={categoryId}
+        onPick={(id) => {
+          Haptics.selectionAsync().catch(() => {});
+          setPicked(id);
+          setLoanId(null);
+          setAllOpen(false);
+        }}
+        onClose={() => setAllOpen(false)}
+      />
       <PaidWithSheet
         visible={choosing}
         title={moving ? 'Moved from' : type === 'income' ? 'Received in' : 'Paid with'}
@@ -442,6 +461,82 @@ function PaidWithSheet({ visible, title, value, allowCard, onClose, onChange }: 
         ) : null}
       </View>
     </Sheet>
+  );
+}
+
+/**
+ * Every category, searchable, as tiles: what the "All" chip opens. Picking one files the entry and
+ * closes it. Hiding unused categories (in Categories) is the real fix for a long list, so it's linked.
+ */
+function CategorySheet({ visible, title, categories, selected, onPick, onClose }: { visible: boolean; title: string; categories: Category[]; selected: string | null; onPick: (id: string) => void; onClose: () => void }) {
+  const { colors } = useTheme();
+  const order = useStore((s) => s.settings.categoryOrder);
+  const [query, setQuery] = useState('');
+  const q = query.trim().toLowerCase();
+  const shown = q ? categories.filter((c) => c.name.toLowerCase().includes(q)) : categories;
+  const close = () => {
+    setQuery('');
+    onClose();
+  };
+  const editCategories = () => {
+    close();
+    router.back();
+    setTimeout(() => router.push('/categories'), 10);
+  };
+  return (
+    <Sheet visible={visible} onClose={close} title={title}>
+      <TextField value={query} onChangeText={setQuery} placeholder={`Search ${categories.length} categories`} icon="search" autoCapitalize="none" />
+      <Txt variant="small" tone="faint" style={{ marginTop: -space(0.5) }}>
+        {order === 'manual' ? 'In the order you set in Categories.' : 'Most used first.'} Hide the ones you never use in Categories.
+      </Txt>
+      {shown.length ? (
+        <TileGrid columns={4}>
+          {(w) =>
+            shown.map((c) => (
+              <Tile
+                key={c.id}
+                width={w}
+                icon={c.icon as IconName}
+                label={c.name}
+                selected={c.id === selected}
+                onPress={() => {
+                  setQuery('');
+                  onPick(c.id);
+                }}
+              />
+            ))
+          }
+        </TileGrid>
+      ) : (
+        <Txt tone="muted" style={{ textAlign: 'center', paddingVertical: space(3) }}>
+          {`No category called “${query.trim()}”. You can add it in Categories.`}
+        </Txt>
+      )}
+      <Pressable onPress={editCategories} accessibilityRole="button" hitSlop={8} style={{ alignSelf: 'flex-start', minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+        <Txt style={{ color: colors.primary, fontSize: 15, fontWeight: fonts.semibold }}>Edit categories</Txt>
+        <Ionicons name="chevron-forward" size={14} color={colors.primary} />
+      </Pressable>
+    </Sheet>
+  );
+}
+
+/** The last chip when not every category fits: opens them all, with search. */
+function AllChip({ count, onPress }: { count: number; onPress: () => void }) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`All ${count} categories`}
+      accessibilityHint="Search or pick from every category"
+      hitSlop={{ top: 4, bottom: 4 }}
+      style={({ pressed }) => ({ height: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: colors.primarySoft, flexDirection: 'row', alignItems: 'center', gap: 6, opacity: pressed ? 0.75 : 1 })}
+    >
+      <Ionicons name="apps-outline" size={14} color={colors.primaryOnSoft} />
+      <Txt numberOfLines={1} style={{ fontSize: 14, fontWeight: fonts.semibold, color: colors.primaryOnSoft }}>
+        All {count}
+      </Txt>
+    </Pressable>
   );
 }
 
