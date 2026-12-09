@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Pressable, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, G, Line, Path, Rect, Defs, LinearGradient, Stop } from 'react-native-svg';
-import { formatINR, type Paise } from '@/domain/money';
+import { addDays, formatDay, type YMD } from '@/domain/dates';
+import { formatINR, spokenINR, type Paise } from '@/domain/money';
 import { useStore } from '@/db/store';
 import { fonts, radius, space, useTheme } from '../theme';
 import { Money, Row, Txt } from './core';
@@ -48,74 +49,69 @@ function arcPath(cx: number, cy: number, r: number, start: number, end: number) 
   return `M ${s.x} ${s.y} A ${r} ${r} 0 ${large} 1 ${e.x} ${e.y}`;
 }
 
-export function Donut({ slices, size = 168, stroke = 22, onSelect, centerLabel }: { slices: Slice[]; size?: number; stroke?: number; onSelect?: (key: string) => void; centerLabel?: string }) {
+/**
+ * A ring split into a few parts (fold the rest into one grey "N more" slice first), the total in
+ * the middle and a list beside it giving each part's full amount, so nobody has to judge an arc.
+ * The list drops under the ring on a phone too narrow for both. Tap a row to open that part.
+ */
+export function Donut({ slices, size: sizeProp, stroke: strokeProp, onSelect, centerLabel = 'Total' }: { slices: Slice[]; size?: number; stroke?: number; onSelect?: (key: string) => void; centerLabel?: string }) {
   const { colors } = useTheme();
-  const [active, setActive] = useState<string | null>(null);
+  const { width: screen } = useWindowDimensions();
+  const hidden = useStore((s) => s.settings.hideAmounts);
+  // A smaller ring on a narrow phone leaves the names beside it room ("Food & dining" at 360 dp).
+  const size = sizeProp ?? (screen < 380 ? 104 : 120);
+  const stroke = strokeProp ?? Math.round(size * 0.15);
   const total = slices.reduce((a, s) => a + s.value, 0);
   const r = (size - stroke) / 2;
-  const gap = slices.length > 1 ? 0.03 : 0;
+  // A 2 dp gap of card between neighbouring slices.
+  const gap = slices.length > 1 ? 2 / r : 0;
+  // Card content is the screen less 64 dp; the list needs about 150 dp beside the ring.
+  const stacked = screen - space(8) - size - space(2) < 150;
   let angle = -Math.PI / 2;
-  const selected = slices.find((s) => s.key === active);
-  const { width: screen } = useWindowDimensions();
-  const stacked = screen < 380;
 
   return (
-    <View style={stacked ? { gap: space(2), alignItems: 'center' } : { flexDirection: 'row', gap: space(2), alignItems: 'center' }}>
-      <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+    <View style={stacked ? { gap: space(1), alignItems: 'center' } : { flexDirection: 'row', gap: space(2), alignItems: 'center' }}>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
         <Svg width={size} height={size} style={{ position: 'absolute' }}>
           <Circle cx={size / 2} cy={size / 2} r={r} stroke={colors.chartTrack} strokeWidth={stroke} fill="none" />
           {total > 0 &&
             slices.map((s) => {
-              const sweep = (s.value / total) * Math.PI * 2;
+              const sweep = (Math.max(0, s.value) / total) * Math.PI * 2;
               const start = angle + gap / 2;
               const end = angle + sweep - gap / 2;
               angle += sweep;
               if (sweep >= Math.PI * 2 - 0.001) return <Circle key={s.key} cx={size / 2} cy={size / 2} r={r} stroke={s.color} strokeWidth={stroke} fill="none" />;
               if (end <= start) return null;
-              return (
-                <Path
-                  key={s.key}
-                  d={arcPath(size / 2, size / 2, r, start, end)}
-                  stroke={s.color}
-                  strokeWidth={active === s.key ? stroke + 6 : stroke}
-                  strokeLinecap="butt"
-                  fill="none"
-                  opacity={active && active !== s.key ? 0.35 : 1}
-                />
-              );
+              return <Path key={s.key} d={arcPath(size / 2, size / 2, r, start, end)} stroke={s.color} strokeWidth={stroke} strokeLinecap="butt" fill="none" />;
             })}
         </Svg>
         <View style={{ alignItems: 'center', maxWidth: size - stroke * 2 - 8 }}>
           <Txt variant="caption" tone="muted" numberOfLines={1}>
-            {selected ? selected.label : (centerLabel ?? 'Total')}
+            {centerLabel}
           </Txt>
-          <Money value={selected ? selected.value : total} variant="h3" compact />
-          {selected && total ? (
-            <Txt variant="caption" tone="muted">
-              {Math.round((selected.value / total) * 100)}%
-            </Txt>
-          ) : null}
+          <Money value={total} variant="h3" compact />
         </View>
       </View>
-      <View style={stacked ? { alignSelf: 'stretch', gap: 8 } : { flex: 1, gap: 8 }}>
-        {slices.slice(0, 6).map((s) => (
-          <Pressable
-            key={s.key}
-            onPress={() => {
-              setActive(active === s.key ? null : s.key);
-              onSelect?.(s.key);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={`${s.label} ${formatINR(s.value)}`}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 8, opacity: active && active !== s.key ? 0.5 : 1 }}
-          >
-            <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: s.color }} />
-            <Txt variant="small" style={{ flex: 1 }} numberOfLines={1}>
-              {s.label}
-            </Txt>
-            <Money value={s.value} variant="small" compact />
-          </Pressable>
-        ))}
+      <View style={stacked ? { alignSelf: 'stretch' } : { flex: 1, minWidth: 0 }}>
+        {slices.map((s) => {
+          const share = total ? Math.round((s.value / total) * 100) : 0;
+          return (
+            <Pressable
+              key={s.key}
+              onPress={onSelect ? () => onSelect(s.key) : undefined}
+              disabled={!onSelect}
+              accessibilityRole={onSelect ? 'button' : undefined}
+              accessibilityLabel={`${s.label}, ${hidden ? 'amount hidden' : spokenINR(s.value)}, ${share} percent`}
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36, opacity: pressed ? 0.6 : 1 })}
+            >
+              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: s.color }} />
+              <Txt variant="small" style={{ flex: 1 }} numberOfLines={1}>
+                {s.label}
+              </Txt>
+              <Money value={s.value} variant="small" decimals="never" fit="tight" style={{ fontWeight: fonts.semibold }} />
+            </Pressable>
+          );
+        })}
       </View>
     </View>
   );
@@ -313,6 +309,129 @@ export function LineChart({ points, labels, height = 150, color, format = (v: nu
           {labels[labels.length - 1]}
         </Txt>
       </Row>
+    </View>
+  );
+}
+
+/** A legend key: a dot, or a short line drawn the way its series is (dashed, dotted). */
+function Key({ color, dash, text, muted }: { color: string; dash?: string; text: string; muted?: boolean }) {
+  return (
+    <Row gap={0.75}>
+      {dash ? (
+        <Svg width={16} height={8}>
+          <Line x1={0} x2={16} y1={4} y2={4} stroke={color} strokeWidth={2} strokeDasharray={dash} />
+        </Svg>
+      ) : (
+        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />
+      )}
+      <Txt variant="small" tone={muted ? 'muted' : 'default'} style={{ fontVariant: ['tabular-nums'] }}>
+        {text}
+      </Txt>
+    </Row>
+  );
+}
+
+/**
+ * Spending added up day by day across a budget period: this one so far (solid, softly filled),
+ * beside the previous one (dashed grey) and under the budget (a dotted line, labelled on the
+ * chart). Day i of both periods lines up, so the gap at today's dot is "more or less than by this
+ * day last month". Tap a day to read both; tap it again to let go.
+ */
+export function PaceChart({ now, before, days, budget, start, names, height = 150 }: {
+  /** This period added up to each day so far: index 0 is its first day, the last is today. */
+  now: number[];
+  /** The previous period added up the same way; empty to leave it out. */
+  before: number[];
+  /** Days in this period: the length of the axis. */
+  days: number;
+  budget: number | null;
+  /** This period's first day. */
+  start: YMD;
+  /** This period and the previous one, as the legend names them ("December", "November"). */
+  names: [string, string];
+  height?: number;
+}) {
+  const { colors } = useTheme();
+  const { width: screen } = useWindowDimensions();
+  const hidden = useStore((s) => s.settings.hideAmounts);
+  const [active, setActive] = useState<number | null>(null);
+  if (!now.length) return null;
+  const width = screen - space(8);
+  const chartH = height - 22;
+  const last = now.length - 1;
+  const prev = before.slice(0, days);
+  const top = Math.max(1, budget ?? 0, ...now, ...prev) * 1.12;
+  const step = (width - 12) / Math.max(1, days - 1);
+  const x = (i: number) => 6 + i * step;
+  const y = (v: number) => chartH - (Math.max(0, v) / top) * (chartH - 4);
+  const path = (pts: number[]) => pts.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(' ');
+  const line = path(now);
+  const area = `${line} L${x(last).toFixed(1)} ${chartH} L${x(0).toFixed(1)} ${chartH} Z`;
+  const amount = (v: number) => (hidden ? '₹ ••••' : formatINR(v, { compact: true }));
+  // "Today" sits under its dot; the first and last day's labels give way when it comes near them.
+  const todayX = Math.min(width - 24, Math.max(24, x(last)));
+  const sel = active !== null && active < days ? active : null;
+
+  return (
+    <View
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={`${names[0]} so far, added up day by day${prev.length ? `, beside ${names[1]}` : ''}${budget ? ', under the budget' : ''}`}
+      style={{ gap: 8 }}
+    >
+      {sel !== null ? (
+        <Row gap={1.5} style={{ minHeight: 20 }}>
+          <Txt variant="small" tone="muted">
+            {formatDay(addDays(start, sel))}
+          </Txt>
+          {/* A day still to come has no figure yet: a dash, as the week's bars show it. */}
+          <Key color={colors.primary} text={sel <= last ? amount(now[sel]) : '–'} />
+          {prev.length ? <Key color={colors.borderStrong} dash="4 3" text={sel < prev.length ? amount(prev[sel]) : '–'} /> : null}
+        </Row>
+      ) : (
+        <Row gap={1.5} style={{ minHeight: 20 }}>
+          <Key color={colors.primary} text={names[0]} muted />
+          {prev.length ? <Key color={colors.borderStrong} dash="4 3" text={names[1]} muted /> : null}
+        </Row>
+      )}
+      <View>
+        <Svg width={width} height={height}>
+          <Line x1={0} x2={width} y1={chartH + 0.5} y2={chartH + 0.5} stroke={colors.border} strokeWidth={1} />
+          {budget ? <Line x1={0} x2={width} y1={y(budget)} y2={y(budget)} stroke={colors.textFaint} strokeWidth={1} strokeDasharray="2 2" /> : null}
+          {prev.length > 1 ? <Path d={path(prev)} stroke={colors.borderStrong} strokeWidth={2} strokeDasharray="4 3" fill="none" strokeLinejoin="round" /> : null}
+          <Path d={area} fill={colors.primary} fillOpacity={0.12} />
+          <Path d={line} stroke={colors.primary} strokeWidth={2} fill="none" strokeLinejoin="round" strokeLinecap="round" />
+          {sel !== null ? <Line x1={x(sel)} x2={x(sel)} y1={0} y2={chartH} stroke={colors.borderStrong} strokeWidth={1} /> : null}
+          {sel !== null && sel < prev.length ? <Circle cx={x(sel)} cy={y(prev[sel])} r={4} fill={colors.elevated} stroke={colors.borderStrong} strokeWidth={2} /> : null}
+          {sel !== null && sel < last ? <Circle cx={x(sel)} cy={y(now[sel])} r={4} fill={colors.elevated} stroke={colors.primary} strokeWidth={2} /> : null}
+          <Circle cx={x(last)} cy={y(now[last])} r={5} fill={colors.elevated} stroke={colors.primary} strokeWidth={2.5} />
+          {Array.from({ length: days }, (_, i) => (
+            <Rect key={i} x={x(i) - step / 2} y={0} width={step} height={height} fill="transparent" onPress={() => setActive(sel === i ? null : i)} />
+          ))}
+        </Svg>
+        {budget ? (
+          <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: Math.max(0, y(budget) - 18) }}>
+            <Txt variant="caption" tone="faint">
+              {hidden ? 'Budget' : `Budget ${formatINR(budget, { compact: true })}`}
+            </Txt>
+          </View>
+        ) : null}
+      </View>
+      <View style={{ width, height: 16, marginTop: -20 }}>
+        {x(last) > 72 ? (
+          <Txt variant="caption" tone="faint" style={{ position: 'absolute', left: 0 }}>
+            {formatDay(start)}
+          </Txt>
+        ) : null}
+        <Txt variant="caption" style={{ position: 'absolute', left: todayX - 24, width: 48, textAlign: 'center', fontWeight: fonts.bold }}>
+          Today
+        </Txt>
+        {x(last) < width - 72 ? (
+          <Txt variant="caption" tone="faint" style={{ position: 'absolute', right: 0 }}>
+            {formatDay(addDays(start, days - 1))}
+          </Txt>
+        ) : null}
+      </View>
     </View>
   );
 }

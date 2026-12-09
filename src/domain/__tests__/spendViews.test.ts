@@ -1,5 +1,5 @@
 import { cycleFor } from '../cycle';
-import { categoryLine, categorySpend, familyLine, samePointLastPeriod, spendByMember, weekByDay, weekLine, weekStart } from '../spendViews';
+import { categoryCaption, categorySpend, monthCaption, monthPace, samePointLastPeriod, weekByDay, weekCaption, weekStart } from '../spendViews';
 import { formatINR } from '../money';
 import { dayTotals, rangeTotals } from '../transactions';
 import { txn } from './fixtures';
@@ -112,60 +112,93 @@ describe('categorySpend', () => {
   });
 });
 
-describe('spendByMember', () => {
+describe('monthPace', () => {
+  const cycle = cycleFor('2026-12-09', 1);
   const txns = [
-    txn({ memberId: null, amount: 500_00, occurredAt: at('2026-12-02') }),
-    txn({ memberId: 'm-me', amount: 200_00, occurredAt: at('2026-12-03') }),
-    txn({ memberId: 'm-priya', amount: 900_00, occurredAt: at('2026-12-04') }),
-    txn({ memberId: 'm-amma', amount: 100_00, occurredAt: at('2026-12-05') }),
-    txn({ memberId: 'm-amma', type: 'income', method: 'card', amount: 100_00, occurredAt: at('2026-12-06') }),
-    txn({ memberId: 'm-priya', type: 'settlement', toMemberId: 'm-me', amount: 5_000_00, occurredAt: at('2026-12-06') }),
-    txn({ memberId: 'm-priya', amount: 4_000_00, occurredAt: at('2026-11-30') }),
+    txn({ amount: 1_000_00, occurredAt: at('2026-12-01') }),
+    txn({ amount: 500_00, occurredAt: at('2026-12-03') }),
+    txn({ type: 'income', method: 'card', amount: 200_00, occurredAt: at('2026-12-03') }), // card refund
+    txn({ type: 'income', method: 'upi', amount: 90_000_00, occurredAt: at('2026-12-01') }), // salary: not spending
+    txn({ type: 'transfer', amount: 5_000_00, occurredAt: at('2026-12-05') }),
+    txn({ amount: 77_00, occurredAt: at('2026-12-04'), status: 'pending' }),
+    txn({ amount: 400_00, occurredAt: at('2026-12-09') }),
+    txn({ amount: 999_00, occurredAt: at('2026-12-10') }), // dated ahead
+    txn({ amount: 2_000_00, occurredAt: at('2026-11-01') }),
+    txn({ amount: 300_00, occurredAt: at('2026-11-09') }),
+    txn({ amount: 700_00, occurredAt: at('2026-11-30') }),
+    txn({ amount: 9_999_00, occurredAt: at('2026-10-31') }), // before last month
   ];
 
-  it('totals who paid, counting entries without a payer as this phone’s owner', () => {
-    expect(spendByMember(txns, '2026-12-01', '2026-12-31', 'm-me')).toEqual([
-      { memberId: 'm-priya', spent: 900_00 },
-      { memberId: 'm-me', spent: 700_00 },
-    ]);
+  it('adds this period up day by day to today, entries dated ahead waiting for their day', () => {
+    const p = monthPace(txns, cycle, '2026-12-09', 1);
+    expect(p.now).toEqual([1_000_00, 1_000_00, 1_300_00, 1_300_00, 1_300_00, 1_300_00, 1_300_00, 1_300_00, 1_700_00]);
+    expect(p.spent).toBe(1_700_00);
+    expect(p.spent).toBe(rangeTotals(txns, '2026-12-01', '2026-12-09').expense);
   });
 
-  it('adds up to the month’s spent', () => {
-    const total = spendByMember(txns, '2026-12-01', '2026-12-31', 'm-me').reduce((a, m) => a + m.spent, 0);
-    expect(total).toBe(rangeTotals(txns, '2026-12-01', '2026-12-31').expense);
+  it('adds up all of last month beside it, compared at the same day', () => {
+    const p = monthPace(txns, cycle, '2026-12-09', 1);
+    expect(p.before).toHaveLength(30);
+    expect([p.before[0], p.before[8], p.before[29]]).toEqual([2_000_00, 2_300_00, 3_000_00]);
+    const { from, to } = samePointLastPeriod(cycle, '2026-12-09', 1);
+    expect(p.sameDayBefore).toBe(rangeTotals(txns, from, to).expense);
+  });
+
+  it('compares the 31st with all of a shorter month', () => {
+    const march = [txn({ amount: 100_00, occurredAt: at('2026-02-03') }), txn({ amount: 50_00, occurredAt: at('2026-02-28') })];
+    const p = monthPace(march, cycleFor('2026-03-31', 1), '2026-03-31', 1);
+    expect(p.now).toHaveLength(31);
+    expect(p.before).toHaveLength(28);
+    expect(p.sameDayBefore).toBe(150_00);
+  });
+
+  it('follows a payday period', () => {
+    // 25 Nov – 24 Dec against 25 Oct – 24 Nov.
+    const p = monthPace(txns, cycleFor('2026-12-09', 25), '2026-12-09', 25);
+    expect(p.now).toHaveLength(15);
+    expect(p.before).toHaveLength(31);
+    expect(p.spent).toBe(rangeTotals(txns, '2026-11-25', '2026-12-09').expense);
+  });
+
+  it('leaves last month out when nothing was logged in it', () => {
+    const p = monthPace(txns.filter((t) => t.occurredAt >= at('2026-12-01')), cycle, '2026-12-09', 1);
+    expect(p.before).toEqual([]);
+    expect(p.sameDayBefore).toBeNull();
   });
 });
 
-describe('the sentence each view opens with', () => {
+describe('the line under each graph’s figure', () => {
   const fmt = (p: number) => formatINR(p, { decimals: 'never' });
 
-  it('names the biggest category and how it compares', () => {
-    expect(categoryLine({ label: 'Food', spent: 9_860_00, before: 7_560_00 }, 'December', 'November', fmt)).toBe('Food leads at ₹9,860, ₹2,300 more than by this day in November.');
-    expect(categoryLine({ label: 'Food', spent: 5_000_00, before: 6_000_00 }, '25 Nov – 24 Dec', null, fmt)).toBe('Food leads at ₹5,000, ₹1,000 less than by this point last period.');
-    expect(categoryLine({ label: 'Food', spent: 5_050_00, before: 5_000_00 }, 'December', 'November', fmt)).toBe('Food leads at ₹5,050, about where it was by this day in November.');
-    expect(categoryLine({ label: 'Food', spent: 5_000_00, before: 0 }, 'December', 'November', fmt)).toBe('Food leads at ₹5,000.');
-    expect(categoryLine(undefined, 'December', 'November', fmt)).toBe('Nothing spent in December yet.');
-  });
-
   it('compares the week so far fairly, whatever the day', () => {
-    expect(weekLine({ spent: 3_140_00, sameDaysLastWeek: 3_800_00 }, 1, fmt)).toBe('₹3,140 since Monday, ₹660 less than the same days last week.');
-    expect(weekLine({ spent: 1_900_00, sameDaysLastWeek: 1_600_00 }, 0, fmt)).toBe('₹1,900 spent today, ₹300 more than last Monday.');
-    expect(weekLine({ spent: 14_200_00, sameDaysLastWeek: 14_860_00 }, 6, fmt)).toBe('₹14,200 this week, ₹660 less than last week.');
-    expect(weekLine({ spent: 3_000_00, sameDaysLastWeek: 3_010_00 }, 3, fmt)).toBe('₹3,000 since Monday, close to the same days last week.');
-    expect(weekLine({ spent: 3_000_00, sameDaysLastWeek: 0 }, 3, fmt)).toBe('₹3,000 since Monday; nothing logged on the same days last week.');
-    expect(weekLine({ spent: 0, sameDaysLastWeek: 660_00 }, 2, fmt)).toBe('Nothing spent since Monday, against ₹660 on the same days last week.');
-    expect(weekLine({ spent: 0, sameDaysLastWeek: 300_00 }, 0, fmt)).toBe('Nothing spent today, against ₹300 last Monday.');
-    expect(weekLine({ spent: 0, sameDaysLastWeek: 0 }, 4, fmt)).toBe('Nothing spent this week yet.');
+    expect(weekCaption({ spent: 3_140_00, sameDaysLastWeek: 3_800_00 }, 2, fmt)).toBe('since Monday · ₹660 less than the same days last week');
+    expect(weekCaption({ spent: 1_900_00, sameDaysLastWeek: 1_600_00 }, 0, fmt)).toBe('today · ₹300 more than last Monday');
+    expect(weekCaption({ spent: 14_200_00, sameDaysLastWeek: 14_860_00 }, 6, fmt)).toBe('this week · ₹660 less than last week');
+    expect(weekCaption({ spent: 3_000_00, sameDaysLastWeek: 3_010_00 }, 3, fmt)).toBe('since Monday · close to the same days last week');
+    expect(weekCaption({ spent: 3_000_00, sameDaysLastWeek: 0 }, 3, fmt)).toBe('since Monday · nothing logged on the same days last week');
+    expect(weekCaption({ spent: 0, sameDaysLastWeek: 660_00 }, 2, fmt)).toBe('since Monday · ₹660 less than the same days last week');
+    expect(weekCaption({ spent: 0, sameDaysLastWeek: 0 }, 0, fmt)).toBe('today · nothing logged last Monday');
   });
 
-  it('never shows a negative week when refunds outweigh spending', () => {
-    expect(weekLine({ spent: -500_00, sameDaysLastWeek: 0 }, 2, fmt)).toBe('Nothing spent this week yet.');
+  it('never counts a negative week when refunds outweigh spending', () => {
+    expect(weekCaption({ spent: -500_00, sameDaysLastWeek: 300_00 }, 2, fmt)).toBe('since Monday · ₹300 less than the same days last week');
   });
 
-  it('says what you paid of the family’s spending', () => {
-    expect(familyLine(22_400_00, 52_300_00, 'December', fmt)).toBe('You paid ₹22,400 of the ₹52,300 spent in December.');
-    expect(familyLine(52_300_00, 52_300_00, 'December', fmt)).toBe('You paid all ₹52,300 spent in December.');
-    expect(familyLine(0, 52_300_00, 'December', fmt)).toBe('Others paid all ₹52,300 spent in December.');
-    expect(familyLine(0, 0, 'December', fmt)).toBe('Nothing spent in December yet.');
+  it('compares the month with the same day of the last one', () => {
+    expect(monthCaption({ spent: 13_740_00, sameDayBefore: 14_900_00 }, '2026-12-09', 'November', fmt)).toBe('by 9 Dec · ₹1,160 less than by this day in November');
+    expect(monthCaption({ spent: 5_000_00, sameDayBefore: 4_000_00 }, '2026-12-09', null, fmt)).toBe('by 9 Dec · ₹1,000 more than by this point last period');
+    expect(monthCaption({ spent: 10_050_00, sameDayBefore: 10_000_00 }, '2026-12-09', 'November', fmt)).toBe('by 9 Dec · about where it was by this day in November');
+    expect(monthCaption({ spent: 500_00, sameDayBefore: 0 }, '2026-12-09', 'November', fmt)).toBe('by 9 Dec · nothing logged by this day in November');
+    expect(monthCaption({ spent: 500_00, sameDayBefore: null }, '2026-12-09', 'November', fmt)).toBe('by 9 Dec');
+  });
+
+  it('names the biggest category, its share and how it compares', () => {
+    const food = { label: 'Food & dining', spent: 4_180_00, before: 3_620_00 };
+    expect(categoryCaption(food, 13_740_00, 'December', 'November', fmt)).toBe('Food & dining, 30% of the total · ₹560 more than by this day in November');
+    expect(categoryCaption(food, 13_740_00, null, null, fmt)).toBe('Food & dining, 30% of the total · ₹560 more than by this point last period');
+    expect(categoryCaption({ ...food, before: 4_150_00 }, 13_740_00, 'December', 'November', fmt)).toBe('Food & dining, 30% of the total · about where it was by this day in November');
+    expect(categoryCaption({ ...food, before: 0 }, 13_740_00, 'December', 'November', fmt)).toBe('Food & dining, 30% of the total');
+    expect(categoryCaption(undefined, 0, 'December', 'November', fmt)).toBe('Nothing spent in December yet');
+    expect(categoryCaption(undefined, 0, null, null, fmt)).toBe('Nothing spent this period yet');
   });
 });

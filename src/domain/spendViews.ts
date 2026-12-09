@@ -1,14 +1,16 @@
 import { spendInRange } from './budget';
 import { shiftCycle, type Cycle } from './cycle';
-import { addDays, diffDays, isoToYMD, parts, type YMD } from './dates';
+import { addDays, diffDays, formatDay, isoToYMD, parts, type YMD } from './dates';
 import type { Paise } from './money';
 import { isLive } from './transactions';
 import type { Transaction } from './types';
 
 /**
- * The views behind the Home month card's tabs (Categories, This week, Family). Spending is counted
- * the way the hero and the month's "Spent" count it (rangeTotals): expenses, less refunds paid back
- * to a card, so the tabs and the totals beside them agree. Transfers and settlements never count.
+ * The graphs on Home's Spending card (This week, This month, Categories). The week and the month
+ * count spending the way the hero and the month card's "Spent" do (rangeTotals): expenses, less
+ * refunds paid back to a card, so the graph agrees with the figures above it. Categories count
+ * each expense, splits per category, as Insights and budgets do: a card refund belongs to no
+ * category. Transfers and settlements never count.
  */
 function spendOf(t: Transaction): Paise {
   if (t.type === 'expense') return t.amount;
@@ -78,6 +80,46 @@ export function samePointLastPeriod(cycle: Cycle, today: YMD, payday: number): {
   return { from: prev.start, to: reach < prev.end ? reach : prev.end };
 }
 
+export interface MonthPace {
+  /** This period added up day by day: index 0 is its first day, the last is today. */
+  now: Paise[];
+  /** Every day of the previous period, added up the same way; empty when nothing was logged in it. */
+  before: Paise[];
+  /** Spent from the period's first day to today. */
+  spent: Paise;
+  /** Spent by the same point of the previous period (samePointLastPeriod); null when nothing was logged in it. */
+  sameDayBefore: Paise | null;
+}
+
+/**
+ * How fast this period's money is going: spending added up day by day, beside the previous period.
+ * Day i of one lines up with day i of the other (the 9th with the 9th), as "by this day" compares.
+ * Entries dated after today wait for their day.
+ */
+export function monthPace(txns: readonly Transaction[], cycle: Cycle, today: YMD, payday: number): MonthPace {
+  const prev = shiftCycle(cycle.start, payday, -1);
+  const last = today < cycle.end ? today : cycle.end;
+  const byDay = new Map<YMD, Paise>();
+  let logged = false;
+  for (const t of txns) {
+    if (!isLive(t)) continue;
+    const amount = spendOf(t);
+    if (!amount) continue;
+    const d = isoToYMD(t.occurredAt);
+    if (d < prev.start || d > last) continue;
+    if (d <= prev.end) logged = true;
+    byDay.set(d, (byDay.get(d) ?? 0) + amount);
+  }
+  const addUp = (from: YMD, count: number) => {
+    let total = 0;
+    return Array.from({ length: count }, (_, i) => (total += byDay.get(addDays(from, i)) ?? 0));
+  };
+  const elapsed = Math.max(0, diffDays(last, cycle.start));
+  const now = addUp(cycle.start, elapsed + 1);
+  const before = logged ? addUp(prev.start, prev.days) : [];
+  return { now, before, spent: now[elapsed], sameDayBefore: logged ? before[Math.min(elapsed, before.length - 1)] : null };
+}
+
 export interface CategorySpend {
   categoryId: string;
   spent: Paise;
@@ -99,71 +141,48 @@ export function categorySpend(txns: Transaction[], cycle: Cycle, today: YMD, pay
     .sort((a, b) => b.spent - a.spent);
 }
 
-export interface MemberSpend {
-  memberId: string;
-  spent: Paise;
-}
-
-/**
- * Who paid for what between two days (both included), most first. An entry with no payer was
- * recorded by this phone's owner, so it counts as theirs. Members who paid nothing are left out.
- */
-export function spendByMember(txns: readonly Transaction[], from: YMD, to: YMD, selfId: string): MemberSpend[] {
-  const out = new Map<string, Paise>();
-  for (const t of txns) {
-    if (!isLive(t)) continue;
-    const amount = spendOf(t);
-    if (!amount) continue;
-    const d = isoToYMD(t.occurredAt);
-    if (d < from || d > to) continue;
-    const who = t.memberId ?? selfId;
-    out.set(who, (out.get(who) ?? 0) + amount);
-  }
-  return [...out.entries()]
-    .filter(([, spent]) => spent > 0)
-    .map(([memberId, spent]) => ({ memberId, spent }))
-    .sort((a, b) => b.spent - a.spent);
-}
-
-// ── The sentence each view opens with ──────────────────────────────────────
+// ── The line under each graph's figure ─────────────────────────────────────
+// The figure says how much; the line says over what stretch and how that compares, in words, so the
+// point doesn't need the chart. `month` and `prevMonth` are month names for calendar months, null
+// for a payday period ("this period", "last period").
 
 type Fmt = (amount: Paise) => string;
 
 /** A difference too small to call more or less (2%). */
 const level = (now: Paise, then: Paise) => Math.abs(now - then) < then * 0.02;
 
-/**
- * "Food & dining leads at ₹9,860, ₹2,300 more than by this day in November." `prevName` is the
- * previous month's name for calendar months, null for a payday period.
- */
-export function categoryLine(top: { label: string; spent: Paise; before: Paise } | undefined, periodName: string, prevName: string | null, fmt: Fmt): string {
-  if (!top) return `Nothing spent in ${periodName} yet.`;
-  const lead = `${top.label} leads at ${fmt(top.spent)}`;
-  if (!top.before) return `${lead}.`;
-  const when = prevName ? `by this day in ${prevName}` : 'by this point last period';
-  if (level(top.spent, top.before)) return `${lead}, about where it was ${when}.`;
-  return `${lead}, ${fmt(Math.abs(top.spent - top.before))} ${top.spent > top.before ? 'more' : 'less'} than ${when}.`;
+const byThisDay = (prevMonth: string | null) => (prevMonth ? `by this day in ${prevMonth}` : 'by this point last period');
+
+/** "₹1,160 less than by this day in November", or "about where it was …" within 2%. */
+function against(now: Paise, then: Paise, when: string, fmt: Fmt): string {
+  if (level(now, then)) return `about where it was ${when}`;
+  return `${fmt(Math.abs(now - then))} ${now > then ? 'more' : 'less'} than ${when}`;
 }
 
-/** "₹3,140 since Monday, ₹660 less than the same days last week." `dayIndex`: 0 Monday … 6 Sunday. */
-export function weekLine(w: Pick<WeekView, 'spent' | 'sameDaysLastWeek'>, dayIndex: number, fmt: Fmt): string {
+/** "since Monday · ₹660 less than the same days last week". `dayIndex`: 0 Monday … 6 Sunday. */
+export function weekCaption(w: Pick<WeekView, 'spent' | 'sameDaysLastWeek'>, dayIndex: number, fmt: Fmt): string {
   const spent = Math.max(0, w.spent);
   const before = Math.max(0, w.sameDaysLastWeek);
   const span = dayIndex === 0 ? 'today' : dayIndex === 6 ? 'this week' : 'since Monday';
   const then = dayIndex === 0 ? 'last Monday' : dayIndex === 6 ? 'last week' : 'the same days last week';
-  const onThen = dayIndex === 0 || dayIndex === 6 ? then : `on ${then}`;
-  if (!spent && !before) return 'Nothing spent this week yet.';
-  if (!spent) return `Nothing spent ${span}, against ${fmt(before)} ${onThen}.`;
-  const lead = `${fmt(spent)} ${dayIndex === 0 ? 'spent today' : span}`;
-  if (!before) return `${lead}; nothing logged ${onThen}.`;
-  if (level(spent, before)) return `${lead}, close to ${then}.`;
-  return `${lead}, ${fmt(Math.abs(spent - before))} ${spent > before ? 'more' : 'less'} than ${then}.`;
+  if (!before) return `${span} · nothing logged ${dayIndex === 0 || dayIndex === 6 ? then : `on ${then}`}`;
+  if (level(spent, before)) return `${span} · close to ${then}`;
+  return `${span} · ${fmt(Math.abs(spent - before))} ${spent > before ? 'more' : 'less'} than ${then}`;
 }
 
-/** "You paid ₹22,400 of the ₹52,300 spent in December." */
-export function familyLine(mine: Paise, total: Paise, periodName: string, fmt: Fmt): string {
-  if (total <= 0) return `Nothing spent in ${periodName} yet.`;
-  if (mine >= total) return `You paid all ${fmt(total)} spent in ${periodName}.`;
-  if (mine <= 0) return `Others paid all ${fmt(total)} spent in ${periodName}.`;
-  return `You paid ${fmt(mine)} of the ${fmt(total)} spent in ${periodName}.`;
+/** "by 9 Dec · ₹1,160 less than by this day in November". */
+export function monthCaption(p: Pick<MonthPace, 'spent' | 'sameDayBefore'>, today: YMD, prevMonth: string | null, fmt: Fmt): string {
+  const lead = `by ${formatDay(today)}`;
+  if (p.sameDayBefore === null) return lead;
+  const before = Math.max(0, p.sameDayBefore);
+  if (!before) return `${lead} · nothing logged ${byThisDay(prevMonth)}`;
+  return `${lead} · ${against(Math.max(0, p.spent), before, byThisDay(prevMonth), fmt)}`;
+}
+
+/** "Food & dining, 30% of the total · ₹560 more than by this day in November". */
+export function categoryCaption(top: { label: string; spent: Paise; before: Paise } | undefined, total: Paise, month: string | null, prevMonth: string | null, fmt: Fmt): string {
+  if (!top || total <= 0) return month ? `Nothing spent in ${month} yet` : 'Nothing spent this period yet';
+  const lead = `${top.label}, ${Math.round((top.spent / total) * 100)}% of the total`;
+  if (!top.before) return lead;
+  return `${lead} · ${against(top.spent, top.before, byThisDay(prevMonth), fmt)}`;
 }
