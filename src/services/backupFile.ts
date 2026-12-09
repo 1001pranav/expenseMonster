@@ -54,7 +54,6 @@ const PORTABLE_SETTINGS = [
   'budgetPeriod',
   'payday',
   'categoryOrder',
-  'homeTab',
 ] as const satisfies readonly (keyof Settings)[];
 
 function portableSettings(from: Partial<Settings> | undefined): Partial<Settings> {

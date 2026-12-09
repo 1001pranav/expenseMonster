@@ -4,19 +4,18 @@ import { Pressable, View } from 'react-native';
 import { budgetLimit, committedDues, cycleUsage, safeToSpend } from '@/domain/budget';
 import { cycleLabel } from '@/domain/cycle';
 import { splitCaptures } from '@/domain/captures';
-import { addDays, diffDays, parts } from '@/domain/dates';
-import { weekByDay } from '@/domain/spendViews';
+import { addDays, diffDays, parts, type YMD } from '@/domain/dates';
 import { comparableChange, dayTotals, rangeTotals } from '@/domain/transactions';
+import type { Transaction } from '@/domain/types';
 import { saveSettings } from '@/db/repo';
 import { useStore } from '@/db/store';
-import { useCategoryMap, useConfirmed, useCycle, useDues, useMembers, usePayday, usePending, useSelfId, useTable, useToday } from '@/data/hooks';
+import { useCategoryMap, useConfirmed, useCycle, useDues, useMembers, usePending, useSelfId, useTable, useToday } from '@/data/hooks';
 import { Ionicons } from '@expo/vector-icons';
 import { Card, IconButton, IconCircle, List, Money, ProgressBar, Row, Txt, useMoneyText, type IconName } from '@/ui/components/core';
 import { formatINR, spokenINR } from '@/domain/money';
 import { smsCaptureAvailable } from '@/services/smsInbox';
 import { DueRow, TxnRow, openPay } from '@/ui/components/rows';
 import { GlassButton, HeroCard, HeroScreen, ON_HERO, ON_HERO_MUTED } from '@/ui/components/Screen';
-import { SpendingCard } from '@/ui/components/SpendingCard';
 import { useSmsRefresh } from '@/ui/hooks/useSmsRefresh';
 import { fonts, radius, space, useTheme, type Colors } from '@/ui/theme';
 
@@ -39,7 +38,6 @@ export default function Home() {
   const selfId = useSelfId();
   const pending = usePending();
   const cycle = useCycle();
-  const payday = usePayday();
   // Pull down to check bank SMS now (only once SMS reading is set up).
   const sms = useSmsRefresh();
   // Far enough to reach the period's end (for safe-to-spend); the list shows the next 15 days.
@@ -52,17 +50,11 @@ export default function Home() {
   const monthName = MONTH_NAMES[parts(`${cycle.key}-01`).m - 1];
   const calendar = parts(cycle.start).d === 1;
   const periodName = calendar ? monthName : cycleLabel(cycle);
-  // "by this day in November" for calendar months; a payday period says "last period" instead.
-  const prevName = calendar ? MONTH_NAMES[(parts(`${cycle.key}-01`).m + 10) % 12] : null;
   const totals = useMemo(() => rangeTotals(confirmed, cycle.start, cycle.end), [confirmed, cycle]);
   const todays = useMemo(() => dayTotals(confirmed, today), [confirmed, today]);
   const budgetTotal = useMemo(() => budgetLimit(cycleUsage(budgets, confirmed, cycle)), [budgets, confirmed, cycle]);
   const recent = useMemo(() => all.filter((t) => t.status !== 'rejected').slice(0, 3), [all]);
-  // This week so far against the same weekdays last week (the Spending card's This week shows it day by day).
-  const week = useMemo(() => {
-    const w = weekByDay(confirmed, today);
-    return { spent: w.spent, change: comparableChange(w.spent, w.sameDaysLastWeek) };
-  }, [confirmed, today]);
+  const week = useMemo(() => weekSoFar(confirmed, today), [confirmed, today]);
   const reviewCount = pending.transactions.length + pending.bills.length;
   const fromSms = useMemo(() => pending.transactions.filter((t) => t.source === 'sms'), [pending.transactions]);
   const smsReady = useMemo(() => splitCaptures(fromSms).ready.length, [fromSms]);
@@ -167,8 +159,6 @@ export default function Home() {
           </>
         )}
       </Card>
-
-      <SpendingCard txns={confirmed} cycle={cycle} today={today} payday={payday} cats={cats} budget={budgetTotal || null} month={calendar ? monthName : null} prevMonth={prevName} />
 
       <SectionHead title="Next 15 days" right={dueTotal ? money(dueTotal, { decimals: 'never' }) : undefined} />
       {shown.length ? (
@@ -290,6 +280,20 @@ function StatusLine({ safe, spent, payments, money, monthName }: { safe: ReturnT
       </Txt>
     </Row>
   );
+}
+
+/** Expense spent Monday→today, and the change against the same weekdays last week. */
+function weekSoFar(txns: Transaction[], today: YMD) {
+  const { y, m, d } = parts(today);
+  const sinceMonday = (new Date(y, m - 1, d).getDay() + 6) % 7;
+  let spent = 0;
+  let before = 0;
+  for (let i = 0; i <= sinceMonday; i++) {
+    const day = addDays(today, -i);
+    spent += dayTotals(txns, day).expense;
+    before += dayTotals(txns, addDays(day, -7)).expense;
+  }
+  return { spent, change: comparableChange(spent, before) };
 }
 
 function SectionHead({ title, right, action, onAction }: { title: string; right?: string; action?: string; onAction?: () => void }) {

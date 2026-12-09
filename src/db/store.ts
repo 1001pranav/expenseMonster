@@ -35,13 +35,7 @@ export interface Settings {
   payday: number;
   /** Category chip order in Quick Add and forms: most used first, or as arranged in Categories. */
   categoryOrder: CategoryOrder;
-  /** The graph last chosen on Home's Spending card; it opens there next time. */
-  homeTab: HomeTab;
 }
-
-/** Home's Spending card: this week day by day, the month added up beside last month, where it went. */
-export const HOME_TABS = ['week', 'month', 'categories'] as const;
-export type HomeTab = (typeof HOME_TABS)[number];
 
 export const DEFAULT_SETTINGS: Settings = {
   autoLockMinutes: 1,
@@ -64,7 +58,6 @@ export const DEFAULT_SETTINGS: Settings = {
   budgetPeriod: 'calendar',
   payday: 1,
   categoryOrder: 'usage',
-  homeTab: 'week',
 };
 
 /** The start day budgets use right now: 1 unless the user chose pay day to pay day. */
