@@ -1,5 +1,6 @@
 import { File } from 'expo-file-system';
 import { randomBytes } from '@/domain/ids';
+import { normalizeHomeGraphs } from '@/domain/homeGraphs';
 import { buildBundle, validateBundle, type Bundle } from '@/domain/sync/bundle';
 import { DecryptError, fromBase64, keyFromPassphrase, open, seal, toBase64 } from '@/domain/sync/crypto';
 import type { VaultHousehold } from '@/domain/sync/vault';
@@ -54,6 +55,7 @@ const PORTABLE_SETTINGS = [
   'budgetPeriod',
   'payday',
   'categoryOrder',
+  'homeGraphs',
 ] as const satisfies readonly (keyof Settings)[];
 
 function portableSettings(from: Partial<Settings> | undefined): Partial<Settings> {
@@ -62,6 +64,8 @@ function portableSettings(from: Partial<Settings> | undefined): Partial<Settings
     // Same type as the default: a value from a different app version is skipped, not trusted.
     if (from && typeof from[k] === typeof DEFAULT_SETTINGS[k]) out[k] = from[k];
   }
+  // A list passes the check above as any object (null too): keep only graphs this version knows.
+  if ('homeGraphs' in out) out.homeGraphs = normalizeHomeGraphs(out.homeGraphs);
   return out as Partial<Settings>;
 }
 

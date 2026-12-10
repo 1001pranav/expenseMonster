@@ -1,5 +1,6 @@
 import { syncedNowISO } from '@/domain/clock';
 import { uuidv7 } from '@/domain/ids';
+import { normalizeHomeGraphs } from '@/domain/homeGraphs';
 import { expandExtra, foldUnknown, hasAdoptableExtra, replacesHeld, type HeldRecord } from '@/domain/sync/forward';
 import { isNewer } from '@/domain/sync/merge';
 import { SYNC_TABLES, type BaseRow, type Peer, type TableMap, type TableName } from '@/domain/types';
@@ -386,7 +387,8 @@ export async function loadSettings(): Promise<Settings> {
     const saved = raw ? (JSON.parse(raw) as Partial<Settings>) : {};
     // Settings saved before the period choice existed: a payday other than the 1st meant pay day mode.
     if (!saved.budgetPeriod && saved.payday && saved.payday !== 1) saved.budgetPeriod = 'payday';
-    return { ...DEFAULT_SETTINGS, ...saved };
+    // Saved before Home had graphs to pick: the default ones. Names a newer version added are dropped.
+    return { ...DEFAULT_SETTINGS, ...saved, homeGraphs: normalizeHomeGraphs(saved.homeGraphs ?? DEFAULT_SETTINGS.homeGraphs) };
   } catch (e) {
     logFailure('settings unreadable, using defaults', e);
     return DEFAULT_SETTINGS;

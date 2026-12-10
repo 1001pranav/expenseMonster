@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { CategoryOrder } from '@/domain/categories';
 import { effectivePayday, type BudgetPeriod } from '@/domain/cycle';
+import { DEFAULT_HOME_GRAPHS, type HomeGraph } from '@/domain/homeGraphs';
 import type { ConflictPolicy } from '@/domain/sync/merge';
 import type { Scope, TableMap, TableName } from '@/domain/types';
 
@@ -35,6 +36,8 @@ export interface Settings {
   payday: number;
   /** Category chip order in Quick Add and forms: most used first, or as arranged in Categories. */
   categoryOrder: CategoryOrder;
+  /** The graphs under "Your graphs" on Home, in order (at most four; see domain/homeGraphs.ts). */
+  homeGraphs: readonly HomeGraph[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -58,6 +61,7 @@ export const DEFAULT_SETTINGS: Settings = {
   budgetPeriod: 'calendar',
   payday: 1,
   categoryOrder: 'usage',
+  homeGraphs: DEFAULT_HOME_GRAPHS,
 };
 
 /** The start day budgets use right now: 1 unless the user chose pay day to pay day. */
