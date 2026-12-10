@@ -83,6 +83,25 @@ export async function update<K extends TableName>(table: K, id: string, patch: P
   return row;
 }
 
+/**
+ * Several rows of one table changed together, such as a list reordered by dragging: one
+ * transaction and one store update, so screens never show the order half saved.
+ */
+export async function updateMany<K extends TableName>(table: K, changes: readonly { id: string; patch: Partial<Row<K>> }[]): Promise<Row<K>[]> {
+  if (!changes.length) return [];
+  const ts = now();
+  const { deviceId } = getState().identity;
+  const rows: Row<K>[] = [];
+  for (const { id, patch } of changes) {
+    const current = findById(table, id) ?? (await getDb().getFirstAsync<Row<K>>(`SELECT * FROM "${table}" WHERE id = ?`, [id]));
+    if (!current) throw new Error(`${table} ${id} not found`);
+    rows.push({ ...current, ...patch, id, updatedAt: ts, deviceId } as Row<K>);
+  }
+  await writeRows(table, rows);
+  getState().putRows(table, rows);
+  return rows;
+}
+
 /** Soft delete: the tombstone syncs to other phones. */
 export async function remove<K extends TableName>(table: K, id: string): Promise<void> {
   await update(table, id, { deletedAt: now() } as Partial<Row<K>>);

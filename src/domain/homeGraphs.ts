@@ -42,15 +42,6 @@ export function addGraph(list: readonly HomeGraph[], id: HomeGraph): HomeGraph[]
 
 export const removeGraph = (list: readonly HomeGraph[], id: HomeGraph): HomeGraph[] => list.filter((g) => g !== id);
 
-/** Moves the graph at `from` to `to`, the others closing up behind it. Out-of-range moves change nothing. */
-export function moveGraph(list: readonly HomeGraph[], from: number, to: number): HomeGraph[] {
-  const next = [...list];
-  if (from < 0 || from >= next.length || to < 0 || to >= next.length || from === to) return next;
-  const [moved] = next.splice(from, 1);
-  next.splice(to, 0, moved);
-  return next;
-}
-
 /** The Settings row's subtitle: "This week, Top categories and 1 more". */
 export function graphsSummary(list: readonly HomeGraph[]): string {
   const names = list.map((g) => GRAPH_INFO[g].title);

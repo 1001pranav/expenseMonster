@@ -1,4 +1,4 @@
-import { categoryRefs, categoryTree, isEmpty, moveCategory, pickerCategories, resplit } from '../categories';
+import { categoryBlocks, categoryRefs, categoryTree, isEmpty, pickerCategories, reorderCategories, resplit } from '../categories';
 import type { Category, Transaction } from '../types';
 
 const cat = (id: string, sortOrder: number, p: Partial<Category> = {}): Category =>
@@ -28,17 +28,48 @@ describe('pickerCategories', () => {
   });
 });
 
-describe('moveCategory', () => {
-  it('swaps with the sibling above and renumbers', () => {
-    expect(moveCategory(cats, 'fuel', -1)).toEqual([
+describe('reorderCategories', () => {
+  it('renumbers the group in its new order and returns only what changed', () => {
+    expect(reorderCategories(cats, ['fuel', 'food', 'travel'])).toEqual([
       { id: 'fuel', sortOrder: 10 },
       { id: 'food', sortOrder: 20 },
     ]);
   });
 
-  it("moves a sub-category only among its parent's children, and not past the ends", () => {
-    expect(moveCategory(cats, 'swiggy', -1)).toEqual([]);
-    expect(moveCategory(cats, 'food', -1)).toEqual([]);
+  it('keeps a hidden sibling in its place, so moving past it is never a step that shows nothing', () => {
+    const list = [cat('a', 10), cat('h', 20, { hidden: 1 }), cat('b', 30)];
+    expect(reorderCategories(list, ['b', 'a'])).toEqual([
+      { id: 'b', sortOrder: 10 },
+      { id: 'a', sortOrder: 30 },
+    ]);
+  });
+
+  it("orders sub-categories only among their parent's children", () => {
+    const list = [cat('food', 10), cat('swiggy', 10, { parentId: 'food' }), cat('zomato', 20, { parentId: 'food' }), cat('fuel', 20)];
+    expect(reorderCategories(list, ['zomato', 'swiggy', 'fuel'])).toEqual([
+      { id: 'zomato', sortOrder: 10 },
+      { id: 'swiggy', sortOrder: 20 },
+    ]);
+  });
+
+  it('orders a sub-category whose parent was deleted with the top level, where the list shows it', () => {
+    const list = [cat('a', 10), cat('orphan', 5, { parentId: 'gone' }), cat('gone', 1, { deletedAt: 'x' })];
+    expect(reorderCategories(list, ['a', 'orphan'])).toEqual([{ id: 'orphan', sortOrder: 20 }]);
+  });
+
+  it('does nothing for ids it does not know', () => {
+    expect(reorderCategories(cats, [])).toEqual([]);
+    expect(reorderCategories(cats, ['nope', 'food'])).toEqual([]);
+  });
+});
+
+describe('categoryBlocks', () => {
+  it('lists each top-level category with its shown sub-categories, and a hidden one only while some of them show', () => {
+    const list = [cat('food', 10, { hidden: 1 }), cat('swiggy', 5, { parentId: 'food' }), cat('fuel', 20), cat('old', 30, { hidden: 1 }), cat('kid', 1, { parentId: 'fuel', hidden: 1 })];
+    expect(categoryBlocks(list, 'expense').map((b) => [b.head.id, b.children.map((c) => c.id)])).toEqual([
+      ['food', ['swiggy']],
+      ['fuel', []],
+    ]);
   });
 });
 

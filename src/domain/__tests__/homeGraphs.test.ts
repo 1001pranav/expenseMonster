@@ -1,4 +1,4 @@
-import { DEFAULT_HOME_GRAPHS, MAX_HOME_GRAPHS, addGraph, graphsSummary, moveGraph, normalizeHomeGraphs, removeGraph, type HomeGraph } from '../homeGraphs';
+import { DEFAULT_HOME_GRAPHS, MAX_HOME_GRAPHS, addGraph, graphsSummary, normalizeHomeGraphs, removeGraph, type HomeGraph } from '../homeGraphs';
 
 describe('normalizeHomeGraphs', () => {
   it('keeps known graphs once each, in the saved order', () => {
@@ -42,19 +42,10 @@ describe('editing the list', () => {
     expect(removeGraph(three, 'family')).toEqual(three);
   });
 
-  it('moves one, the rest closing up', () => {
-    expect(moveGraph(three, 0, 2)).toEqual(['categories', 'month', 'week']);
-    expect(moveGraph(three, 2, 0)).toEqual(['month', 'week', 'categories']);
-    expect(moveGraph(three, 1, 1)).toEqual(three);
-    expect(moveGraph(three, 0, 3)).toEqual(three);
-    expect(moveGraph(three, -1, 0)).toEqual(three);
-  });
-
   it('never changes the list it was given', () => {
     const list: HomeGraph[] = ['week', 'categories'];
     addGraph(list, 'month');
     removeGraph(list, 'week');
-    moveGraph(list, 0, 1);
     expect(list).toEqual(['week', 'categories']);
   });
 });

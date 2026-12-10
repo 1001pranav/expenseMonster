@@ -1,18 +1,19 @@
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Alert, Pressable, View } from 'react-native';
-import { categoryTree, isEmpty, moveCategory } from '@/domain/categories';
+import { Alert, Pressable, View, useWindowDimensions } from 'react-native';
+import { categoryBlocks, categoryTree, isEmpty, reorderCategories } from '@/domain/categories';
 import { monthKey, isoToYMD } from '@/domain/dates';
 import type { Category } from '@/domain/types';
 import { SYSTEM_CATEGORIES, moveAndDeleteCategory, refsOf } from '@/data/actions';
-import { insert, remove, restore, saveSettings, update } from '@/db/repo';
+import { insert, remove, restore, saveSettings, update, updateMany } from '@/db/repo';
 import { MEMBER_COLORS } from '@/db/seed';
 import { useStore } from '@/db/store';
 import { useTable, useToday } from '@/data/hooks';
-import { Button, Chip, IconButton, IconCircle, List, ListRow, Row, Section, Txt, type IconName } from '@/ui/components/core';
+import { Button, Chip, IconCircle, List, ListRow, Row, Section, Txt, type IconName } from '@/ui/components/core';
 import { Sheet, toast } from '@/ui/components/feedback';
 import { ChipSelect, Field, Segmented, TextField } from '@/ui/components/forms';
 import { Screen } from '@/ui/components/Screen';
+import { DragHandle, SortableList, useMoveActions } from '@/ui/components/Sortable';
 import { radius, space, useTheme } from '@/ui/theme';
 
 /** One colour, many shapes: categories are told apart by icon and name, never by colour. */
@@ -27,8 +28,21 @@ const ICONS: IconName[] = [
 
 type Draft = Partial<Category> & { kind: Category['kind'] };
 
+/** Where the line between rows starts, as List draws it: past the icon. */
+const INSET = space(2) + 40 + space(1.5);
+
+/**
+ * A row's height, fixed so rows can be dragged: ListRow's two lines and padding at the text size
+ * the phone asks for (Txt stops growing at 1.6×).
+ */
+function useRowHeight() {
+  const { fontScale } = useWindowDimensions();
+  return Math.max(64, Math.ceil(42 * Math.min(fontScale, 1.6)) + space(2.5));
+}
+
 export default function Categories() {
   const { colors } = useTheme();
+  const rowH = useRowHeight();
   const today = useToday();
   const cats = useTable('categories');
   const txns = useTable('transactions');
@@ -47,7 +61,11 @@ export default function Categories() {
 
   const tree = categoryTree(cats, kind);
   const shown = tree.filter((c) => !c.hidden);
-  const hidden = tree.filter((c) => c.hidden);
+  const blocks = categoryBlocks(cats, kind);
+  // A hidden category whose sub-categories still show is listed with them instead.
+  const heads = new Set(blocks.map((b) => b.head.id));
+  const hidden = tree.filter((c) => c.hidden && !heads.has(c.id));
+  const manual = order === 'manual';
   const parents = shown.filter((c) => !c.parentId && c.id !== editing?.id);
   const refs = editing?.id ? refsOf(editing.id) : null;
   const system = editing?.id ? SYSTEM_CATEGORIES.has(editing.id) : false;
@@ -101,37 +119,28 @@ export default function Categories() {
       },
     ]);
 
-  const reorder = async (id: string, dir: -1 | 1) => {
-    for (const x of moveCategory(cats, id, dir)) await update('categories', x.id, { sortOrder: x.sortOrder });
-  };
+  // One write for the whole group, so the list never shows the order half saved.
+  const saveOrder = (ids: string[]) =>
+    updateMany(
+      'categories',
+      reorderCategories(cats, ids).map((x) => ({ id: x.id, patch: { sortOrder: x.sortOrder } })),
+    ).catch((e) => {
+      toast("Couldn't save the new order", { tone: 'error' });
+      throw e;
+    });
 
-  const row = (c: Category) => {
+  const names = new Map(tree.map((c) => [c.id, c.name]));
+  const subtitleOf = (c: Category) => {
+    // Under Hidden, a sub-category says whose it is: it isn't listed beneath its parent there.
+    const parent = c.parentId ? names.get(c.parentId) : undefined;
+    if (c.hidden) return parent ? `Hidden · under ${parent}` : 'Hidden from pickers';
     const n = thisMonth.get(c.id) ?? 0;
-    const siblings = shown.filter((s) => (s.parentId ?? null) === (c.parentId ?? null));
-    const i = siblings.findIndex((s) => s.id === c.id);
-    return (
-      <View key={c.id} style={{ paddingLeft: c.parentId ? space(3) : 0 }}>
-        <ListRow
-          leading={<IconCircle name={c.icon as IconName} />}
-          title={c.name}
-          subtitle={c.hidden ? 'Hidden from pickers' : n ? `${n} this month` : 'None this month'}
-          onPress={() => open(c)}
-          chevron={order !== 'manual' || Boolean(c.hidden)}
-          right={
-            order === 'manual' && !c.hidden ? (
-              <Row gap={0}>
-                <IconButton name="chevron-up" label={`Move ${c.name} up`} disabled={i <= 0} onPress={() => reorder(c.id, -1)} />
-                <IconButton name="chevron-down" label={`Move ${c.name} down`} disabled={i >= siblings.length - 1} onPress={() => reorder(c.id, 1)} />
-              </Row>
-            ) : undefined
-          }
-        />
-      </View>
-    );
+    return n ? `${n} this month` : 'None this month';
   };
+  const item = (c: Category, sub = false, head = false) => <CategoryRow c={c} sub={sub} subtitle={subtitleOf(c)} movable={manual && (head || !c.hidden)} onPress={() => open(c)} />;
 
   return (
-    <Screen title="Categories" back footer={<Button title="New category" icon="add" onPress={() => open({ kind, icon: 'pricetag' })} />}>
+    <Screen title="Categories" back sortable footer={<Button title="New category" icon="add" onPress={() => open({ kind, icon: 'pricetag' })} />}>
       <Segmented
         value={kind}
         onChange={setKind}
@@ -153,18 +162,36 @@ export default function Categories() {
             { value: 'manual', label: 'As listed here' },
           ]}
         />
-        <Txt variant="small" tone="muted">
-          {order === 'manual' ? 'Use the arrows to choose the order. Quick Add still puts its suggestion first.' : 'The ones you use most come first. Choose "As listed here" to set the order yourself.'}
+        <Txt variant="small" tone="muted" accessibilityLabel={manual ? 'Hold a row’s handle and drag it to choose the order. Quick Add still puts its suggestion first.' : undefined}>
+          {manual ? 'Hold ≡ and drag to choose the order. Quick Add still puts its suggestion first.' : 'The ones you use most come first. Choose "As listed here" to set the order yourself.'}
         </Txt>
       </View>
 
       <Section title={kind === 'expense' ? 'Spending categories' : 'Money in categories'}>
-        <List>{shown.map(row)}</List>
+        {blocks.length ? (
+          // Each row carries its sub-categories when dragged; they move only among themselves.
+          <SortableList
+            items={blocks}
+            keyOf={(b) => b.head.id}
+            heightOf={(b) => rowH * (1 + b.children.length)}
+            onReorder={saveOrder}
+            separatorInset={INSET}
+            card
+            renderItem={(b) => (
+              <>
+                <View style={{ height: rowH }}>{item(b.head, false, true)}</View>
+                {b.children.length ? (
+                  <SortableList items={b.children} keyOf={(c) => c.id} heightOf={() => rowH} onReorder={saveOrder} separatorInset={INSET + space(3)} separatorFirst renderItem={(c) => item(c, true)} />
+                ) : null}
+              </>
+            )}
+          />
+        ) : null}
       </Section>
 
       {hidden.length ? (
         <Section title="Hidden">
-          <List>{hidden.map(row)}</List>
+          <List>{hidden.map((c) => <View key={c.id}>{item(c, false)}</View>)}</List>
         </Section>
       ) : null}
 
@@ -254,5 +281,24 @@ export default function Categories() {
         ) : null}
       </Sheet>
     </Screen>
+  );
+}
+
+/** One category: tap to edit; in "As listed here", hold the handle to drag it. */
+function CategoryRow({ c, sub, subtitle, movable, onPress }: { c: Category; sub: boolean; subtitle: string; movable: boolean; onPress: () => void }) {
+  // Move up and Move down sit on the row itself: a screen reader reaches the row, not the handle inside it.
+  const moves = useMoveActions();
+  return (
+    <View style={{ paddingLeft: sub ? space(3) : 0 }}>
+      <ListRow
+        leading={<IconCircle name={c.icon as IconName} />}
+        title={c.name}
+        subtitle={subtitle}
+        onPress={onPress}
+        chevron={!movable}
+        right={movable ? <DragHandle label={c.name} accessible={false} /> : undefined}
+        {...(movable ? moves : null)}
+      />
+    </View>
   );
 }
