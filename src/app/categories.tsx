@@ -8,7 +8,7 @@ import { SYSTEM_CATEGORIES, moveAndDeleteCategory, refsOf } from '@/data/actions
 import { insert, remove, restore, saveSettings, update, updateMany } from '@/db/repo';
 import { MEMBER_COLORS } from '@/db/seed';
 import { useStore } from '@/db/store';
-import { useTable, useToday } from '@/data/hooks';
+import { useCategoryUsage, useSortedCategories, useTable, useToday } from '@/data/hooks';
 import { Button, Chip, IconCircle, List, ListRow, Row, Section, Txt, type IconName } from '@/ui/components/core';
 import { Sheet, toast } from '@/ui/components/feedback';
 import { ChipSelect, Field, Segmented, TextField } from '@/ui/components/forms';
@@ -59,13 +59,16 @@ export default function Categories() {
     return n;
   }, [txns, month]);
 
+  const manual = order === 'manual';
   const tree = categoryTree(cats, kind);
   const shown = tree.filter((c) => !c.hidden);
   const blocks = categoryBlocks(cats, kind);
-  // A hidden category whose sub-categories still show is listed with them instead.
-  const heads = new Set(blocks.map((b) => b.head.id));
+  // Most used first: Quick Add's own list, so this shows the order it really offers them in.
+  const usage = useCategoryUsage();
+  const ranked = useSortedCategories(kind);
+  // As listed here: a hidden category whose sub-categories still show is listed with them instead.
+  const heads = new Set(manual ? blocks.map((b) => b.head.id) : []);
   const hidden = tree.filter((c) => c.hidden && !heads.has(c.id));
-  const manual = order === 'manual';
   const parents = shown.filter((c) => !c.parentId && c.id !== editing?.id);
   const refs = editing?.id ? refsOf(editing.id) : null;
   const system = editing?.id ? SYSTEM_CATEGORIES.has(editing.id) : false;
@@ -131,13 +134,19 @@ export default function Categories() {
 
   const names = new Map(tree.map((c) => [c.id, c.name]));
   const subtitleOf = (c: Category) => {
-    // Under Hidden, a sub-category says whose it is: it isn't listed beneath its parent there.
+    // Where a sub-category isn't listed beneath its parent (under Hidden, or ranked by use), it says whose it is.
     const parent = c.parentId ? names.get(c.parentId) : undefined;
     if (c.hidden) return parent ? `Hidden · under ${parent}` : 'Hidden from pickers';
-    const n = thisMonth.get(c.id) ?? 0;
-    return n ? `${n} this month` : 'None this month';
+    if (manual) {
+      const n = thisMonth.get(c.id) ?? 0;
+      return n ? `${n} this month` : 'None this month';
+    }
+    // Ranked by use: the count the order comes from.
+    const n = usage.get(c.id) ?? 0;
+    const used = n ? `${n} recently` : 'None recently';
+    return parent ? `${used} · under ${parent}` : used;
   };
-  const item = (c: Category, sub = false, head = false) => <CategoryRow c={c} sub={sub} subtitle={subtitleOf(c)} movable={manual && (head || !c.hidden)} onPress={() => open(c)} />;
+  const item = (c: Category, sub = false, head = false) => <CategoryRow key={c.id} c={c} sub={sub} subtitle={subtitleOf(c)} movable={manual && (head || !c.hidden)} onPress={() => open(c)} />;
 
   return (
     <Screen title="Categories" back sortable footer={<Button title="New category" icon="add" onPress={() => open({ kind, icon: 'pricetag' })} />}>
@@ -163,12 +172,15 @@ export default function Categories() {
           ]}
         />
         <Txt variant="small" tone="muted" accessibilityLabel={manual ? 'Hold a row’s handle and drag it to choose the order. Quick Add still puts its suggestion first.' : undefined}>
-          {manual ? 'Hold ≡ and drag to choose the order. Quick Add still puts its suggestion first.' : 'The ones you use most come first. Choose "As listed here" to set the order yourself.'}
+          {manual ? 'Hold ≡ and drag to choose the order. Quick Add still puts its suggestion first.' : 'Ranked by recent use. Choose "As listed here" to set the order yourself.'}
         </Txt>
       </View>
 
       <Section title={kind === 'expense' ? 'Spending categories' : 'Money in categories'}>
-        {blocks.length ? (
+        {!manual ? (
+          // Ranked by use, sub-categories stand on their own, as they do in Quick Add.
+          <List>{ranked.map((c) => item(c))}</List>
+        ) : blocks.length ? (
           // Each row carries its sub-categories when dragged; they move only among themselves.
           <SortableList
             items={blocks}
@@ -191,7 +203,7 @@ export default function Categories() {
 
       {hidden.length ? (
         <Section title="Hidden">
-          <List>{hidden.map((c) => <View key={c.id}>{item(c, false)}</View>)}</List>
+          <List>{hidden.map((c) => item(c))}</List>
         </Section>
       ) : null}
 

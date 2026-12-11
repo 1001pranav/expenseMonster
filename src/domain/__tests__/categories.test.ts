@@ -1,4 +1,4 @@
-import { categoryBlocks, categoryRefs, categoryTree, isEmpty, pickerCategories, reorderCategories, resplit } from '../categories';
+import { RECENT_ENTRIES, categoryBlocks, categoryRefs, categoryTree, categoryUsage, isEmpty, pickerCategories, reorderCategories, resplit } from '../categories';
 import type { Category, Transaction } from '../types';
 
 const cat = (id: string, sortOrder: number, p: Partial<Category> = {}): Category =>
@@ -9,6 +9,28 @@ const cats = [cat('food', 10), cat('fuel', 20), cat('swiggy', 5, { parentId: 'fo
 describe('categoryTree', () => {
   it('orders top level by sortOrder with sub-categories under their parent', () => {
     expect(categoryTree(cats, 'expense').map((c) => c.id)).toEqual(['food', 'swiggy', 'fuel', 'travel', 'old']);
+  });
+});
+
+describe('categoryUsage', () => {
+  const entry = (categoryId: string | null, status: Transaction['status'] = 'confirmed') => ({ categoryId, status, deletedAt: null }) as Transaction;
+
+  it('counts each category among the latest entries, captures waiting for a look included', () => {
+    const usage = categoryUsage([entry('food'), entry('fuel', 'pending'), entry('food'), entry(null)]);
+    expect([...usage]).toEqual([['food', 2], ['fuel', 1]]);
+  });
+
+  it(`stops after the latest ${RECENT_ENTRIES}, so old habits fade`, () => {
+    const usage = categoryUsage([...Array.from({ length: RECENT_ENTRIES }, () => entry('food')), entry('fuel')]);
+    expect(usage.get('food')).toBe(RECENT_ENTRIES);
+    expect(usage.has('fuel')).toBe(false);
+  });
+
+  it("doesn't count a rejected capture, nor let it use up a place", () => {
+    const usage = categoryUsage([entry('shopping', 'rejected'), ...Array.from({ length: RECENT_ENTRIES }, () => entry('food')), entry('fuel')]);
+    expect(usage.has('shopping')).toBe(false);
+    expect(usage.get('food')).toBe(RECENT_ENTRIES);
+    expect(usage.has('fuel')).toBe(false);
   });
 });
 

@@ -15,6 +15,26 @@ export function categoryTree(cats: readonly Category[], kind: Category['kind']):
   return top.flatMap((p) => [p, ...mine.filter((c) => c.parentId === p.id)]);
 }
 
+/** How many of the latest entries "Most used first" counts, so habits that changed months ago fade out. */
+export const RECENT_ENTRIES = 400;
+
+/**
+ * How often each category was used lately, which "Most used first" ranks by: its share of the
+ * latest RECENT_ENTRIES entries, newest first as the store keeps them. Rejected captures are
+ * left out: turning one down isn't using its category.
+ */
+export function categoryUsage(txns: readonly Transaction[]): Map<string, number> {
+  const usage = new Map<string, number>();
+  let seen = 0;
+  for (const t of txns) {
+    if (seen === RECENT_ENTRIES) break;
+    if (t.status === 'rejected') continue;
+    seen++;
+    if (t.categoryId) usage.set(t.categoryId, (usage.get(t.categoryId) ?? 0) + 1);
+  }
+  return usage;
+}
+
 /**
  * Categories offered in pickers: hidden ones left out (unless it's the one already picked, so an
  * entry filed under a hidden category still shows it), ordered by use or by the user's order.
