@@ -11,7 +11,7 @@ import { heldCount, listPeers, saveIdentity, saveSettings } from '@/db/repo';
 import { useStore } from '@/db/store';
 import { cloudConfigured, cloudSyncNow, loadCloudStatus, type CloudStatus } from '@/services/cloud';
 import { getHouseholdKey } from '@/services/secure';
-import { importChanges, loadConflicts, sendChanges } from '@/services/sync';
+import { importChanges, sendChanges, tidyConflicts } from '@/services/sync';
 import { Avatar } from '@/ui/components/Avatar';
 import { Button, Card, Divider, ListRow, Row, Section, Txt } from '@/ui/components/core';
 import { Sheet, toast } from '@/ui/components/feedback';
@@ -38,7 +38,7 @@ export default function Sync() {
   const refresh = useCallback(() => {
     listPeers().then(setPeers);
     heldCount().then(setHeld);
-    loadConflicts().then((c) => setConflictCount(c.length));
+    tidyConflicts().then(setConflictCount);
     loadCloudStatus().then(setCloudStatus);
   }, []);
   useEffect(() => {

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { buildCardLedger } from '@/domain/creditCard';
-import { pickerCategories } from '@/domain/categories';
+import { categoryUsage, pickerCategories } from '@/domain/categories';
 import { cycleFor } from '@/domain/cycle';
 import { todayYMD } from '@/domain/dates';
 import { computeDues } from '@/domain/dues';
@@ -31,19 +31,21 @@ export function useCategoryMap(): Map<string, Category> {
   return useMemo(() => new Map(cats.map((c) => [c.id, c])), [cats]);
 }
 
+/** How often each category was used lately: what "Most used first" ranks by (domain/categories.ts). */
+export function useCategoryUsage(): Map<string, number> {
+  const txns = useTable('transactions');
+  return useMemo(() => categoryUsage(txns), [txns]);
+}
+
 /**
  * Categories for pickers: hidden ones left out (except `include`, the one already picked), ordered
  * most-used first or as arranged in Categories (Settings: categoryOrder).
  */
 export function useSortedCategories(kind: Category['kind'], include?: string | null) {
   const cats = useTable('categories');
-  const txns = useTable('transactions');
+  const usage = useCategoryUsage();
   const order = useStore((s) => s.settings.categoryOrder);
-  return useMemo(() => {
-    const usage = new Map<string, number>();
-    for (const t of txns.slice(0, 400)) if (t.categoryId) usage.set(t.categoryId, (usage.get(t.categoryId) ?? 0) + 1);
-    return pickerCategories(cats, kind, order, usage, include);
-  }, [cats, txns, kind, order, include]);
+  return useMemo(() => pickerCategories(cats, kind, order, usage, include), [cats, usage, kind, order, include]);
 }
 
 export function useConfirmed() {

@@ -99,6 +99,11 @@ export function formatMonth(key: string): string {
 
 export const shortMonth = (key: string): string => MONTH_LABELS[Number(key.split('-')[1]) - 1];
 
+const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** "November" for '2026-11'. */
+export const fullMonth = (key: string): string => FULL_MONTHS[Number(key.split('-')[1]) - 1];
+
 /** "Today", "Yesterday", "Tomorrow", "in 5 days", "3 days ago". */
 export function relativeDay(date: YMD, today: YMD): string {
   const n = diffDays(date, today);

@@ -8,9 +8,10 @@ import { recentRepeats, type Repeat } from '@/domain/captures';
 import { addDays, toISO, type YMD } from '@/domain/dates';
 import { formatINR } from '@/domain/money';
 import { lastPayment, predictCategory } from '@/domain/quickAdd';
-import type { PayMethod, TxnType } from '@/domain/types';
+import type { Loan, PayMethod, TxnType } from '@/domain/types';
 import { deleteTransaction, saveTransaction } from '@/data/actions';
-import { useMembers, useSortedCategories, useTable, useToday } from '@/data/hooks';
+import { CATEGORY_FOR } from '@/db/seed';
+import { useDues, useMembers, useSortedCategories, useTable, useToday } from '@/data/hooks';
 import { Button, Txt, type IconName } from '@/ui/components/core';
 import { Sheet, toast } from '@/ui/components/feedback';
 import { ChipSelect } from '@/ui/components/forms';
@@ -92,6 +93,32 @@ export default function QuickAdd() {
   const chips = showAll ? ordered : ordered.slice(0, TOP_CATS);
   const catName = categories.find((c) => c.id === categoryId)?.name;
 
+  // "EMI & loans": which loan this pays, so the loan's paid count moves on, as "Mark paid" does.
+  const loans = useTable('loans');
+  const dues = useDues(45);
+  const emiCat = !moving && type === 'expense' && categoryId === CATEGORY_FOR.loan;
+  const payable = useMemo(() => {
+    const next = new Map(dues.filter((d) => d.link?.type === 'loan').map((d) => [d.link!.id, d]));
+    // Card EMIs are billed on the card's statement: paying the card covers them, so they're not listed.
+    return loans
+      .filter((l) => !l.deletedAt && !l.closed && l.direction === 'borrowed' && l.kind !== 'card_emi')
+      .map((l) => ({ loan: l, due: next.get(l.id) }))
+      .sort((a, b) => (a.due?.date ?? '9999').localeCompare(b.due?.date ?? '9999'));
+  }, [loans, dues]);
+  const [loanId, setLoanId] = useState<string | null>(null);
+  const loan: Loan | undefined = emiCat && loanId ? payable.find((p) => p.loan.id === loanId)?.loan : undefined;
+  const pickLoan = (l: Loan) => {
+    Haptics.selectionAsync().catch(() => {});
+    if (loanId === l.id) return setLoanId(null);
+    setLoanId(l.id);
+    // The EMI is the usual amount: filled in unless something was typed already.
+    if (!raw && l.emi) setRaw(String(l.emi / 100));
+  };
+  const newLoan = () => {
+    router.back();
+    setTimeout(() => router.push('/loan/new'), 10);
+  };
+
   const payLabel =
     pay.method === 'card'
       ? (liveCards.find((c) => c.id === pay.cardId)?.name ?? 'Card')
@@ -106,6 +133,7 @@ export default function QuickAdd() {
     setShowAll(false);
     setChosen(null);
     setTo(null);
+    setLoanId(null);
   };
 
   const close = () => router.back();
@@ -115,7 +143,7 @@ export default function QuickAdd() {
     setRaw((r) => applyAmountKey(r, { start: r.length, end: r.length }, k).raw);
   };
 
-  const commit = async (draft: { amount: number; categoryId: string | null; payee?: string | null; method?: PayMethod; cardId?: string | null; accountId?: string | null }) => {
+  const commit = async (draft: { amount: number; categoryId: string | null; payee?: string | null; loan?: Loan; method?: PayMethod; cardId?: string | null; accountId?: string | null }) => {
     if (saving || !draft.amount) return;
     setSaving(true);
     try {
@@ -142,13 +170,14 @@ export default function QuickAdd() {
             occurredAt,
             categoryId: draft.categoryId,
             payee: draft.payee ?? null,
+            ...(draft.loan ? { linkType: 'loan' as const, linkId: draft.loan.id, scope: draft.loan.scope } : {}),
             // A card payment with no card known falls back to UPI rather than saving an unusable card entry.
             method: method === 'card' && !cardId ? 'upi' : method,
             cardId,
             accountId: method === 'card' ? null : (draft.accountId ?? pay.accountId ?? null),
           });
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-      const name = moving ? (toCard ? `${toCard.name} bill paid` : 'Moved') : categories.find((c) => c.id === draft.categoryId)?.name;
+      const name = moving ? (toCard ? `${toCard.name} bill paid` : 'Moved') : draft.loan ? `${draft.loan.name} EMI` : categories.find((c) => c.id === draft.categoryId)?.name;
       close();
       toast([formatINR(draft.amount, { decimals: 'auto' }), name ?? draft.payee].filter(Boolean).join(' · ') + ' logged', {
         actionLabel: 'Undo',
@@ -165,7 +194,7 @@ export default function QuickAdd() {
 
   const save = () => {
     if (moving && !to) return toast('Pick where the money went', { tone: 'error' });
-    commit({ amount, categoryId: categoryId || null });
+    commit({ amount, categoryId: categoryId || null, ...(loan ? { loan, payee: loan.lender || loan.name } : {}) });
   };
 
   const saveRepeat = (r: Repeat) => commit({ amount: r.amount, categoryId: r.categoryId, payee: r.payee, method: r.method, cardId: r.cardId, accountId: r.accountId });
@@ -184,6 +213,12 @@ export default function QuickAdd() {
       : to
         ? 'A transfer, so it is not counted as spending'
         : 'Where did the money go?'
+    : loan
+      ? amount && loan.emi && amount !== loan.emi
+        ? `${loan.name}: EMI is ${formatINR(loan.emi, { decimals: 'auto' })}, this counts as one payment`
+        : `Counts as an EMI paid on ${loan.name}`
+    : emiCat && payable.length
+      ? 'Which loan is this for?'
     : income
       ? `${catName ? `${catName} · ` : ''}counts as money in, not spending`
       : catName
@@ -276,12 +311,38 @@ export default function QuickAdd() {
               ) : (
                 <>
                   {chips.map((c) => (
-                    <CatChip key={c.id} label={c.name} on={c.id === categoryId} onPress={() => setPicked(c.id === categoryId ? '' : c.id)} idle={glassChip} hairline={hairline} />
+                    <CatChip
+                      key={c.id}
+                      label={c.name}
+                      on={c.id === categoryId}
+                      onPress={() => {
+                        setPicked(c.id === categoryId ? '' : c.id);
+                        setLoanId(null);
+                      }}
+                      idle={glassChip}
+                      hairline={hairline}
+                    />
                   ))}
                   {categories.length > TOP_CATS ? <CatChip label={showAll ? 'Fewer' : 'More…'} dashed on={false} onPress={() => setShowAll((v) => !v)} idle="transparent" hairline={colors.borderStrong} /> : null}
                 </>
               )}
             </ScrollView>
+
+            {emiCat ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                accessibilityLabel="Which loan"
+                style={{ marginHorizontal: -space(2), marginTop: -space(0.5), flexGrow: 0 }}
+                contentContainerStyle={{ gap: space(1), paddingHorizontal: space(2), alignItems: 'center' }}
+              >
+                {payable.map(({ loan: l, due }) => (
+                  <LoanChip key={l.id} loan={l} due={due?.date ?? null} today={today} on={loanId === l.id} onPress={() => pickLoan(l)} idle={glassChip} hairline={hairline} />
+                ))}
+                <CatChip label={payable.length ? '+ New loan' : '+ Add your loan to track its EMIs'} dashed on={false} onPress={newLoan} idle="transparent" hairline={colors.borderStrong} />
+              </ScrollView>
+            ) : null}
 
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space(1) }}>
               <Pressable
@@ -399,6 +460,32 @@ function CatChip({ label, on, onPress, idle, hairline, dashed }: { label: string
       <Txt numberOfLines={1} style={{ fontSize: 14, fontWeight: fonts.medium, color: on ? colors.primaryText : colors.text }}>
         {label}
       </Txt>
+    </Pressable>
+  );
+}
+
+/** A loan to pay: its name, EMI and when it's next due, outlined in blue when picked. */
+function LoanChip({ loan, due, today, on, onPress, idle, hairline }: { loan: Loan; due: YMD | null; today: YMD; on: boolean; onPress: () => void; idle: string; hairline: string }) {
+  const { colors } = useTheme();
+  const when = !due ? null : due < today ? 'overdue' : due === today ? 'due today' : `due ${new Date(`${due}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: on }}
+      accessibilityLabel={`${loan.name}, EMI ${formatINR(loan.emi, { decimals: 'auto' })}${when ? `, ${when}` : ''}`}
+      style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: 14, paddingVertical: 5, borderRadius: 14, borderWidth: on ? 1.5 : 1, borderColor: on ? colors.primary : hairline, backgroundColor: idle, flexDirection: 'row', alignItems: 'center', gap: 8, opacity: pressed ? 0.75 : 1 })}
+    >
+      {on ? <Ionicons name="checkmark-circle" size={16} color={colors.primary} /> : null}
+      <View>
+        <Txt numberOfLines={1} style={{ fontSize: 14, fontWeight: fonts.semibold }}>
+          {loan.name}
+        </Txt>
+        <Txt numberOfLines={1} style={{ fontSize: 12, color: when === 'overdue' ? colors.expenseText : colors.textMuted }}>
+          {formatINR(loan.emi, { decimals: 'auto' })}
+          {when ? ` · ${when}` : ''}
+        </Txt>
+      </View>
     </Pressable>
   );
 }

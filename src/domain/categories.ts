@@ -15,6 +15,26 @@ export function categoryTree(cats: readonly Category[], kind: Category['kind']):
   return top.flatMap((p) => [p, ...mine.filter((c) => c.parentId === p.id)]);
 }
 
+/** How many of the latest entries "Most used first" counts, so habits that changed months ago fade out. */
+export const RECENT_ENTRIES = 400;
+
+/**
+ * How often each category was used lately, which "Most used first" ranks by: its share of the
+ * latest RECENT_ENTRIES entries, newest first as the store keeps them. Rejected captures are
+ * left out: turning one down isn't using its category.
+ */
+export function categoryUsage(txns: readonly Transaction[]): Map<string, number> {
+  const usage = new Map<string, number>();
+  let seen = 0;
+  for (const t of txns) {
+    if (seen === RECENT_ENTRIES) break;
+    if (t.status === 'rejected') continue;
+    seen++;
+    if (t.categoryId) usage.set(t.categoryId, (usage.get(t.categoryId) ?? 0) + 1);
+  }
+  return usage;
+}
+
 /**
  * Categories offered in pickers: hidden ones left out (unless it's the one already picked, so an
  * entry filed under a hidden category still shows it), ordered by use or by the user's order.
@@ -32,20 +52,52 @@ export function pickerCategories(
   return shown.map((c, i) => ({ c, i })).sort((a, b) => (usage.get(b.c.id) ?? 0) - (usage.get(a.c.id) ?? 0) || a.i - b.i).map((x) => x.c);
 }
 
+/** The group a category is ordered within: its parent's id, or null for the top level, as categoryTree places it. */
+const groupOf = (c: Category, ids: ReadonlySet<string>) => (c.parentId && ids.has(c.parentId) ? c.parentId : null);
+
+/** A top-level category and the sub-categories under it that pickers still offer. */
+export interface CategoryBlock {
+  head: Category;
+  children: Category[];
+}
+
 /**
- * Move a category one place up (-1) or down (+1) among its siblings (same kind and parent).
- * Returns the new sortOrder of every sibling whose order changed, renumbered in steps of 10.
+ * The Categories screen's list, in order: each top-level category with its shown sub-categories.
+ * A hidden top-level category is listed only while some of its sub-categories still show, since its
+ * place decides where they come in pickers; otherwise it waits under Hidden with the rest.
  */
-export function moveCategory(cats: readonly Category[], id: string, dir: -1 | 1): { id: string; sortOrder: number }[] {
-  const me = cats.find((c) => c.id === id);
-  if (!me) return [];
-  const siblings = categoryTree(cats, me.kind).filter((c) => (c.parentId ?? null) === (me.parentId ?? null) || (!me.parentId && !cats.some((p) => p.id === c.parentId && live(p))));
-  const i = siblings.findIndex((c) => c.id === id);
-  const j = i + dir;
-  if (i < 0 || j < 0 || j >= siblings.length) return [];
-  const next = [...siblings];
-  [next[i], next[j]] = [next[j], next[i]];
-  return next.map((c, k) => ({ id: c.id, sortOrder: (k + 1) * 10 })).filter((x) => cats.find((c) => c.id === x.id)?.sortOrder !== x.sortOrder);
+export function categoryBlocks(cats: readonly Category[], kind: Category['kind']): CategoryBlock[] {
+  const tree = categoryTree(cats, kind);
+  const ids = new Set(tree.map((c) => c.id));
+  const blocks: CategoryBlock[] = [];
+  for (const c of tree) {
+    if (groupOf(c, ids) !== null) continue;
+    const children = tree.filter((k) => groupOf(k, ids) === c.id && !k.hidden);
+    if (!c.hidden || children.length) blocks.push({ head: c, children });
+  }
+  return blocks;
+}
+
+/**
+ * Categories of one group (the top level, or one parent's sub-categories) put in the order of
+ * `ids`, as dragged on the Categories screen. Siblings not in `ids`, the hidden ones, keep their
+ * places between them, so a move past one is never a step that shows nothing. Returns the new
+ * sortOrder of every sibling whose order changed, renumbered in steps of 10.
+ */
+export function reorderCategories(cats: readonly Category[], ids: readonly string[]): { id: string; sortOrder: number }[] {
+  const first = cats.find((c) => c.id === ids[0] && live(c));
+  if (!first) return [];
+  const tree = categoryTree(cats, first.kind);
+  const known = new Set(tree.map((c) => c.id));
+  const group = groupOf(first, known);
+  const siblings = tree.filter((c) => groupOf(c, known) === group);
+  const inGroup = new Set(siblings.map((c) => c.id));
+  const listed = [...new Set(ids)].filter((id) => inGroup.has(id));
+  const placed = new Set(listed);
+  let k = 0;
+  const next = siblings.map((c) => (placed.has(c.id) ? listed[k++] : c.id));
+  const was = new Map(siblings.map((c) => [c.id, c.sortOrder]));
+  return next.map((id, i) => ({ id, sortOrder: (i + 1) * 10 })).filter((x) => was.get(x.id) !== x.sortOrder);
 }
 
 export interface CategoryRefs {

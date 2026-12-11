@@ -277,6 +277,8 @@ export function ListRow({
   leading,
   onLongPress,
   iconHue,
+  accessibilityActions,
+  onAccessibilityAction,
 }: {
   icon?: IconName;
   iconColor?: string;
@@ -288,12 +290,17 @@ export function ListRow({
   chevron?: boolean;
   leading?: ReactNode;
   onLongPress?: PressableProps['onLongPress'];
+  /** Extra screen-reader actions on the row, such as Move up and Move down (Sortable.tsx). */
+  accessibilityActions?: PressableProps['accessibilityActions'];
+  onAccessibilityAction?: PressableProps['onAccessibilityAction'];
 }) {
   const { colors } = useTheme();
   return (
     <Pressable
       onPress={onPress}
       onLongPress={onLongPress}
+      accessibilityActions={accessibilityActions}
+      onAccessibilityAction={onAccessibilityAction}
       disabled={!onPress && !onLongPress}
       accessibilityRole={onPress ? 'button' : undefined}
       style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfaceAlt }]}
