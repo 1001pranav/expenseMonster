@@ -301,6 +301,8 @@ export interface Reminder {
   hour: number;
   href: string;
   dueKey: string;
+  /** Money coming in: offer "Mark received", not "Pay now". Goal reminders leave it out. */
+  incoming?: boolean;
 }
 
 /** Reminder offsets (days before due) per kind. */
@@ -328,11 +330,11 @@ export function computeReminders(dues: DueItem[], today: YMD, nowHour: number, m
         // Keeps nagging until settled, even if the app isn't opened: today (or tomorrow), then 3, 7 and 14 days on.
         const first = nowHour < 19 ? today : addDays(today, 1);
         for (const n of LATE_REPEAT_DAYS) {
-          out.push({ id: `${d.key}:late:${n}`, title: `Overdue: ${d.title}`, body: `${amount || 'Payment'} was due ${d.date}`, date: addDays(first, n), hour: 19, href: d.href, dueKey: d.key });
+          out.push({ id: `${d.key}:late:${n}`, title: `Overdue: ${d.title}`, body: `${amount || 'Payment'} was due ${d.date}`, date: addDays(first, n), hour: 19, href: d.href, dueKey: d.key, incoming: d.incoming });
         }
         continue;
       }
-      if (nowHour < 19) out.push({ id: `${d.key}:overdue`, title: `Overdue: ${d.title}`, body: `${amount || 'Payment'} was due ${d.date}`, date: today, hour: 19, href: d.href, dueKey: d.key });
+      if (nowHour < 19) out.push({ id: `${d.key}:overdue`, title: `Overdue: ${d.title}`, body: `${amount || 'Payment'} was due ${d.date}`, date: today, hour: 19, href: d.href, dueKey: d.key, incoming: d.incoming });
       continue;
     }
     let reminded = false;
@@ -349,12 +351,13 @@ export function computeReminders(dues: DueItem[], today: YMD, nowHour: number, m
         hour,
         href: d.href,
         dueKey: d.key,
+        incoming: d.incoming,
       });
       reminded = true;
     }
     // A one-time due added on its due day after the 9:00 reminder: one this evening rather than none.
     if (!reminded && d.kind === 'oneoff' && d.date === today && nowHour < 19) {
-      out.push({ id: `${d.key}:evening`, title: d.incoming ? `${d.title} expected today` : `${d.title} due today`, body: `${amount ? `${amount} · ` : ''}${d.subtitle}`, date: today, hour: 19, href: d.href, dueKey: d.key });
+      out.push({ id: `${d.key}:evening`, title: d.incoming ? `${d.title} expected today` : `${d.title} due today`, body: `${amount ? `${amount} · ` : ''}${d.subtitle}`, date: today, hour: 19, href: d.href, dueKey: d.key, incoming: d.incoming });
     }
   }
   return out.sort((a, b) => a.date.localeCompare(b.date)).slice(0, max);
