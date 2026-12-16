@@ -1,3 +1,4 @@
+import { SYNC_TABLES } from '@/domain/types';
 import { defaultOf, MIGRATIONS, columnsOf } from '../schema';
 
 describe('schema migrations', () => {
@@ -50,7 +51,16 @@ describe('schema migrations', () => {
   });
 
   it('only ever appends migrations', () => {
-    expect(MIGRATIONS).toHaveLength(18);
+    expect(MIGRATIONS).toHaveLength(19);
+  });
+
+  it('v19 creates the one-time dues table, synced like any other', () => {
+    expect(MIGRATIONS[18]).toContain('CREATE TABLE IF NOT EXISTS "one_offs"');
+    expect(SYNC_TABLES).toContain('one_offs');
+    expect(defaultOf('one_offs', 'remindDays')).toBe(1);
+    expect(defaultOf('one_offs', 'closed')).toBe(0);
+    // Created in v19 only: earlier migrations, which also run on fresh installs, leave it out.
+    expect(MIGRATIONS.slice(0, 18).some((m) => m.includes('"one_offs"'))).toBe(false);
   });
 });
 

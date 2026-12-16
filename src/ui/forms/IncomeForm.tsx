@@ -10,6 +10,7 @@ import { Button } from '../components/core';
 import { toast } from '../components/feedback';
 import { AmountField, ChipSelect, DateField, SwitchRow, TextField } from '../components/forms';
 import { Screen } from '../components/Screen';
+import { NewCategorySheet } from '../components/NewCategorySheet';
 import { askForReminders } from '@/services/notifications';
 
 export function IncomeForm({ id }: { id?: string }) {
@@ -23,6 +24,8 @@ export function IncomeForm({ id }: { id?: string }) {
   const [accountId, setAccountId] = useState<string | null>(existing?.accountId ?? null);
   const [categoryId, setCategoryId] = useState<string | null>(existing?.categoryId ?? 'cat_salary');
   const [scope, setScope] = useState<Scope>(existing?.scope ?? 'household');
+  const [newCat, setNewCat] = useState(0);
+  const [newCatOpen, setNewCatOpen] = useState(false);
 
   const save = async () => {
     if (!name.trim() || !amount) return toast('Name and amount are needed', { tone: 'error' });
@@ -46,6 +49,8 @@ export function IncomeForm({ id }: { id?: string }) {
       <ChipSelect label="How often" value={frequency} onChange={(v) => v && setFrequency(v)} options={(Object.keys(FREQUENCY_LABEL) as Frequency[]).map((f) => ({ value: f, label: FREQUENCY_LABEL[f] }))} />
       <DateField label="Next expected on" value={nextDate} onChange={setNextDate} quick={false} />
       <ChipSelect label="Category" value={categoryId} onChange={setCategoryId} options={cats.map((c) => ({ value: c.id, label: c.name, color: c.color }))} />
+      <Button title="New category" icon="add" variant="ghost" size="sm" onPress={() => (setNewCat((k) => k + 1), setNewCatOpen(true))} />
+      <NewCategorySheet key={newCat} visible={newCatOpen} kind="income" onClose={() => setNewCatOpen(false)} onCreated={(c) => setCategoryId(c.id)} />
       {accounts.length ? <ChipSelect label="Credited to" value={accountId} onChange={setAccountId} allowNone options={accounts.map((a) => ({ value: a.id, label: a.name }))} /> : null}
       <SwitchRow icon="lock-closed-outline" label="Keep private" value={scope === 'personal'} onChange={(v) => setScope(v ? 'personal' : 'household')} />
     </Screen>

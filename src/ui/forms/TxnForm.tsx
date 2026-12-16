@@ -70,6 +70,7 @@ import { Screen, goBack } from "../components/Screen";
 import { ScreenshotThumb } from "../components/Screenshot";
 import { ReadTextSheet, SmsBubble, SmsSheet, useCaptureText } from "../components/CaptureSource";
 import { Tile, TileGrid, TileRow } from "../components/tiles";
+import { NewCategorySheet } from "../components/NewCategorySheet";
 import { fonts, space, useTheme } from "../theme";
 import { deleteAttachment } from "@/services/files";
 import { readSms } from "@/services/capture";
@@ -198,6 +199,9 @@ export function TxnForm({
    */
   const [billerPick, setBillerPick] = useState<string | null | undefined>();
   const [showAllCats, setShowAllCats] = useState(false);
+  /** "New category" sheet: open, and a key so it starts empty each time. */
+  const [newCat, setNewCat] = useState(0);
+  const [newCatOpen, setNewCatOpen] = useState(false);
   /** True while the category was filled in from the payee, so typing more can still change it. */
   const [autoCat, setAutoCat] = useState(false);
   /** True while "Paid with" was set by one of your rules, so a later rule match can still change it. */
@@ -591,7 +595,8 @@ export function TxnForm({
       : type === "transfer"
         ? "Move money"
         : "New expense";
-  const CAT_LIMIT = 11;
+  // Three rows of four: ten categories, "All", and "New".
+  const CAT_LIMIT = 10;
   const gridCats = showAllCats
     ? categories
     : [
@@ -848,6 +853,13 @@ export function TxnForm({
     >
       {sms ? <SmsSheet sms={sms} visible={viewSms} onClose={() => setViewSms(false)} /> : null}
       {readText ? <ReadTextSheet text={readText} visible={showOcr} onClose={() => setShowOcr(false)} /> : null}
+      <NewCategorySheet
+        key={newCat}
+        visible={newCatOpen}
+        kind={catKind}
+        onClose={() => setNewCatOpen(false)}
+        onCreated={(c) => pickCategory(c.id)}
+      />
       {pending && (existing?.attachment || warned || sms || readText) ? (
         <Card tone="alt" style={{ gap: space(1.25), flexDirection: "row" }}>
           {existing?.attachment ? (
@@ -1230,6 +1242,16 @@ export function TxnForm({
                     onPress={() => setShowAllCats((v) => !v)}
                   />
                 ) : null}
+                <Tile
+                  width={w}
+                  icon="add"
+                  label="New"
+                  onPress={() => {
+                    setKeypad(false);
+                    setNewCat((k) => k + 1);
+                    setNewCatOpen(true);
+                  }}
+                />
               </>
             )}
           </TileGrid>

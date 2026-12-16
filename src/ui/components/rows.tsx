@@ -72,6 +72,7 @@ const DUE_GRADIENT: Record<DueItem['kind'], GradientName> = {
   policy: 'mint',
   income: 'mint',
   autopay_check: 'ink',
+  oneoff: 'ocean',
 };
 
 export function DueCard({ d, today, onPay }: { d: DueItem; today: YMD; onPay: () => void }) {
@@ -124,6 +125,7 @@ const DUE_HUE: Partial<Record<DueItem['kind'], string>> = {
   policy: '#1F9A5F',
   lent: '#1F9A5F',
   income: '#1F9A5F',
+  oneoff: '#1696A3',
 };
 
 export function DueRow({ d, today, onPay }: { d: DueItem; today: YMD; onPay: () => void }) {

@@ -3,9 +3,10 @@ import { buildCardLedger } from './creditCard';
 import { addDays, diffDays, todayYMD, type YMD } from './dates';
 import { loanProgress, scheduleFor } from './emi';
 import { formatINR, type Paise } from './money';
-import type { Bill, Biller, CardStatementOverride, CreditCard, Loan, Policy, RecurringIncome, Transaction } from './types';
+import { LATE_REPEAT_DAYS, oneOffMeta, oneOffSubtitle, oneOffTitle, viewOneOff } from './oneOffs';
+import type { Bill, Biller, CardStatementOverride, CreditCard, Loan, OneOff, Policy, RecurringIncome, Transaction } from './types';
 
-export type DueKind = 'emi' | 'lent' | 'card' | 'bill' | 'enter_bill' | 'prepaid' | 'lpg' | 'policy' | 'income' | 'autopay_check';
+export type DueKind = 'emi' | 'lent' | 'card' | 'bill' | 'enter_bill' | 'prepaid' | 'lpg' | 'policy' | 'income' | 'autopay_check' | 'oneoff';
 export type DueState = 'overdue' | 'due' | 'upcoming';
 
 export interface DueItem {
@@ -19,11 +20,13 @@ export interface DueItem {
   /** Route to open for details. */
   href: string;
   /** Entity the "Mark paid" action links to. */
-  link: { type: 'loan' | 'card' | 'bill' | 'policy' | 'income' | 'biller'; id: string } | null;
+  link: { type: 'loan' | 'card' | 'bill' | 'policy' | 'income' | 'biller' | 'oneoff'; id: string } | null;
   upiId: string | null;
   icon: string;
   /** Money coming in rather than going out. */
   incoming: boolean;
+  /** Days before the due date to remind, when not the kind's usual ones (a one-time due's own choice). */
+  remindOffsets?: number[];
 }
 
 export interface DuesInput {
@@ -35,6 +38,8 @@ export interface DuesInput {
   policies: Policy[];
   incomes: RecurringIncome[];
   transactions: Transaction[];
+  /** One-time payments and money borrowed or lent (optional: older callers and tests leave it out). */
+  oneOffs?: OneOff[];
 }
 
 const live = <T extends { deletedAt: string | null }>(rows: T[]) => rows.filter((r) => !r.deletedAt);
@@ -257,7 +262,34 @@ export function computeDues(input: DuesInput, today: YMD, horizonDays = 45): Due
     });
   }
 
+  for (const o of live(input.oneOffs ?? [])) {
+    if (o.dueDate > horizon) continue;
+    const item = oneOffDue(o, tx, today);
+    if (item) items.push(item);
+  }
+
   return items.sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
+}
+
+/** A one-time due as a due item, or null once settled. Also used to open one that is beyond the horizon. */
+export function oneOffDue(o: OneOff, transactions: Transaction[], today: YMD): DueItem | null {
+  const v = viewOneOff(o, transactions, today);
+  if (v.state === 'settled') return null;
+  return {
+    key: `oneoff:${o.id}`,
+    kind: 'oneoff',
+    title: oneOffTitle(o),
+    subtitle: oneOffSubtitle(v),
+    amount: v.remaining,
+    date: o.dueDate,
+    state: v.state,
+    href: `/reminder/${o.id}`,
+    link: { type: 'oneoff', id: o.id },
+    upiId: o.kind === 'collect' ? null : o.upiId,
+    icon: oneOffMeta(o.kind).icon.replace('-outline', ''),
+    incoming: v.incoming,
+    remindOffsets: Array.from(new Set([Math.max(0, o.remindDays), 0])).sort((a, b) => b - a),
+  };
 }
 
 export interface Reminder {
@@ -283,6 +315,7 @@ const OFFSETS: Record<DueKind, number[]> = {
   policy: [30, 7, 1],
   income: [0],
   autopay_check: [0],
+  oneoff: [1, 0],
 };
 
 /** Turn dues into dated notifications, skipping any whose time has passed. Overdue items get one reminder today. */
@@ -291,10 +324,19 @@ export function computeReminders(dues: DueItem[], today: YMD, nowHour: number, m
   for (const d of dues) {
     const amount = d.amount ? formatINR(d.amount) : '';
     if (d.state === 'overdue') {
+      if (d.kind === 'oneoff') {
+        // Keeps nagging until settled, even if the app isn't opened: today (or tomorrow), then 3, 7 and 14 days on.
+        const first = nowHour < 19 ? today : addDays(today, 1);
+        for (const n of LATE_REPEAT_DAYS) {
+          out.push({ id: `${d.key}:late:${n}`, title: `Overdue: ${d.title}`, body: `${amount || 'Payment'} was due ${d.date}`, date: addDays(first, n), hour: 19, href: d.href, dueKey: d.key });
+        }
+        continue;
+      }
       if (nowHour < 19) out.push({ id: `${d.key}:overdue`, title: `Overdue: ${d.title}`, body: `${amount || 'Payment'} was due ${d.date}`, date: today, hour: 19, href: d.href, dueKey: d.key });
       continue;
     }
-    for (const offset of OFFSETS[d.kind]) {
+    let reminded = false;
+    for (const offset of d.remindOffsets ?? OFFSETS[d.kind]) {
       const date = addDays(d.date, -offset);
       const hour = 9;
       if (date < today || (date === today && nowHour >= hour)) continue;
@@ -308,6 +350,11 @@ export function computeReminders(dues: DueItem[], today: YMD, nowHour: number, m
         href: d.href,
         dueKey: d.key,
       });
+      reminded = true;
+    }
+    // A one-time due added on its due day after the 9:00 reminder: one this evening rather than none.
+    if (!reminded && d.kind === 'oneoff' && d.date === today && nowHour < 19) {
+      out.push({ id: `${d.key}:evening`, title: d.incoming ? `${d.title} expected today` : `${d.title} due today`, body: `${amount ? `${amount} · ` : ''}${d.subtitle}`, date: today, hour: 19, href: d.href, dueKey: d.key });
     }
   }
   return out.sort((a, b) => a.date.localeCompare(b.date)).slice(0, max);

@@ -19,7 +19,7 @@ export function refreshHomeWidgets(): void {
     const { tables, settings } = getState();
     const today = todayYMD();
     const dues = computeDues(
-      { loans: tables.loans, cards: tables.cards, cardOverrides: tables.card_overrides, billers: tables.billers, bills: tables.bills, policies: tables.policies, incomes: tables.incomes, transactions: tables.transactions },
+      { loans: tables.loans, cards: tables.cards, cardOverrides: tables.card_overrides, billers: tables.billers, bills: tables.bills, policies: tables.policies, incomes: tables.incomes, transactions: tables.transactions, oneOffs: tables.one_offs },
       today,
       DUE_DAYS,
     );

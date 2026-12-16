@@ -84,6 +84,7 @@ export async function rescheduleAll(): Promise<number> {
       policies: tables.policies,
       incomes: tables.incomes,
       transactions: tables.transactions,
+      oneOffs: tables.one_offs,
     },
     today,
     60,

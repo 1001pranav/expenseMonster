@@ -4,27 +4,17 @@ import { Alert, Pressable, View, useWindowDimensions } from 'react-native';
 import { categoryBlocks, categoryTree, isEmpty, reorderCategories } from '@/domain/categories';
 import { monthKey, isoToYMD } from '@/domain/dates';
 import type { Category } from '@/domain/types';
-import { SYSTEM_CATEGORIES, moveAndDeleteCategory, refsOf } from '@/data/actions';
-import { insert, remove, restore, saveSettings, update, updateMany } from '@/db/repo';
-import { MEMBER_COLORS } from '@/db/seed';
+import { SYSTEM_CATEGORIES, addCategory, moveAndDeleteCategory, refsOf } from '@/data/actions';
+import { remove, restore, saveSettings, update, updateMany } from '@/db/repo';
 import { useStore } from '@/db/store';
 import { useCategoryUsage, useSortedCategories, useTable, useToday } from '@/data/hooks';
 import { Button, Chip, IconCircle, List, ListRow, Row, Section, Txt, type IconName } from '@/ui/components/core';
 import { Sheet, toast } from '@/ui/components/feedback';
 import { ChipSelect, Field, Segmented, TextField } from '@/ui/components/forms';
 import { Screen } from '@/ui/components/Screen';
+import { CATEGORY_ICONS } from '@/ui/categoryIcons';
 import { DragHandle, SortableList, useMoveActions } from '@/ui/components/Sortable';
 import { radius, space, useTheme } from '@/ui/theme';
-
-/** One colour, many shapes: categories are told apart by icon and name, never by colour. */
-const ICONS: IconName[] = [
-  'basket', 'cart', 'restaurant', 'fast-food', 'cafe', 'pizza', 'beer', 'wine',
-  'car', 'bus', 'train', 'bicycle', 'airplane', 'speedometer', 'home', 'construct',
-  'flash', 'water', 'flame', 'wifi', 'phone-portrait', 'tv', 'medkit', 'fitness',
-  'school', 'book', 'film', 'musical-notes', 'game-controller', 'shirt', 'bag-handle', 'cut',
-  'sparkles', 'heart', 'gift', 'paw', 'flower', 'people', 'happy', 'briefcase',
-  'storefront', 'cash', 'card', 'wallet', 'receipt', 'shield-checkmark', 'trending-down', 'pricetag',
-];
 
 type Draft = Partial<Category> & { kind: Category['kind'] };
 
@@ -90,8 +80,8 @@ export default function Categories() {
     };
     if (editing.id) await update('categories', editing.id, data);
     else {
-      const last = Math.max(0, ...cats.filter((c) => c.kind === editing.kind).map((c) => c.sortOrder));
-      await insert('categories', { ...data, color: MEMBER_COLORS[0], sortOrder: last + 10, hidden: 0, scope: 'household' });
+      const { category, existed } = await addCategory(data);
+      if (existed) toast(`${category.name} is already a category`);
     }
     open(null);
   };
@@ -234,7 +224,7 @@ export default function Categories() {
         ) : null}
         <Field label="Icon">
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(1) }}>
-            {ICONS.map((i) => {
+            {CATEGORY_ICONS.map((i) => {
               const on = editing?.icon === i;
               return (
                 <Pressable
