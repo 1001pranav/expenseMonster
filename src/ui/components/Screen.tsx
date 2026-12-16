@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Backdrop, HeroBackdrop } from './Aurora';
 import { fonts, radius, space, useTheme } from '../theme';
 import { IconButton, Txt, type IconName } from './core';
+import { SortableScroll } from './Sortable';
 
 /** Room under the last row for the floating tab bar (62 dp, lifted 16 dp) plus a little air. */
 export const TAB_BAR_SPACE = 100;
@@ -58,6 +59,7 @@ export function Screen({
   contentStyle,
   large,
   header,
+  sortable,
 }: {
   title?: string;
   subtitle?: string;
@@ -76,11 +78,20 @@ export function Screen({
   contentStyle?: StyleProp<ViewStyle>;
   large?: boolean;
   header?: ReactNode;
+  /** Holds lists whose rows are dragged to reorder them (Sortable.tsx): the page scrolls when a row is carried to its edge. */
+  sortable?: boolean;
 }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const bottom = (tabBar ? TAB_BAR_SPACE : footer ? space(2) : space(4)) + insets.bottom;
   const content = [{ padding: space(2), paddingBottom: bottom, gap: space(2.5) }, contentStyle];
+  const scrollProps = {
+    onScrollBeginDrag,
+    contentContainerStyle: content,
+    keyboardShouldPersistTaps: 'handled' as const,
+    showsVerticalScrollIndicator: false,
+    refreshControl: onRefresh ? <RefreshControl refreshing={Boolean(refreshing)} onRefresh={onRefresh} tintColor={colors.primary} colors={[colors.primary]} /> : undefined,
+  };
 
   return (
     // Android too: edge-to-edge is mandatory (Android 16; Expo no longer lets it be turned off), so
@@ -90,15 +101,11 @@ export function Screen({
       {title || back ? <Header title={title ?? ''} subtitle={subtitle} back={back} right={right} large={large} /> : null}
       {header}
       {scroll ? (
-        <ScrollView
-          onScrollBeginDrag={onScrollBeginDrag}
-          contentContainerStyle={content}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-          refreshControl={onRefresh ? <RefreshControl refreshing={Boolean(refreshing)} onRefresh={onRefresh} tintColor={colors.primary} colors={[colors.primary]} /> : undefined}
-        >
-          {children}
-        </ScrollView>
+        sortable ? (
+          <SortableScroll {...scrollProps}>{children}</SortableScroll>
+        ) : (
+          <ScrollView {...scrollProps}>{children}</ScrollView>
+        )
       ) : (
         <View style={[{ flex: 1 }, contentStyle]}>{children}</View>
       )}

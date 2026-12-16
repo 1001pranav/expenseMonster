@@ -10,7 +10,7 @@ import { ActivityIndicator, AppState, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { generateFixedBills } from '@/data/actions';
-import { listPeers } from '@/db/repo';
+import { getMeta, listPeers, setMeta } from '@/db/repo';
 import { useStore } from '@/db/store';
 import { bootstrap } from '@/services/bootstrap';
 import { cloudConfigured, cloudSyncNow, cloudSyncSoon, type CloudResult } from '@/services/cloud';
@@ -257,11 +257,23 @@ function App() {
   );
 }
 
-let knownConflicts = 0;
+// Remembered across launches: the toast is news about new conflicts, not a reminder on every
+// start (the Sync screen keeps the count). Resolving some and getting new ones shows it again.
+const NOTIFIED_KEY = 'conflicts.notified';
+async function noteConflicts(count: number) {
+  const known = Number((await getMeta(NOTIFIED_KEY)) ?? 0);
+  if (count !== known) await setMeta(NOTIFIED_KEY, String(count));
+  if (count <= known) return;
+  const fresh = count - known;
+  toast(fresh === 1 ? 'An entry was changed on two phones. Pick which version to keep.' : `${fresh} entries were changed on two phones. Pick which versions to keep.`, {
+    tone: 'error',
+    actionLabel: 'Review',
+    onAction: () => router.push('/sync/conflicts'),
+  });
+}
+
 function onCloudResult(r: CloudResult) {
-  const grew = r.pendingConflicts > knownConflicts;
-  knownConflicts = r.pendingConflicts;
-  if (grew) toast(`${r.pendingConflicts} entries changed on two phones. Resolve them in Sync.`, { tone: 'error' });
+  noteConflicts(r.pendingConflicts).catch((e) => logFailure('sync: could not note conflicts', e, 'warn'));
   // The head may have removed a phone: switch to the new household key, or stop if it was this one.
   followKeyChange()
     .then((s) => {

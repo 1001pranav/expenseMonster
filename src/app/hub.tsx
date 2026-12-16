@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Pressable, View } from 'react-native';
 import { memberBalances, simplifyDebts } from '@/domain/settle';
 import { diffDays, isoToYMD } from '@/domain/dates';
+import { graphsSummary } from '@/domain/homeGraphs';
 import { asideRecords, saveSettings } from '@/db/repo';
 import { useStore } from '@/db/store';
 import { HOUSEHOLD_ID, ownHeld } from '@/services/holds';
@@ -187,6 +188,9 @@ export default function Hub() {
             { value: 'dark', label: 'Dark' },
           ]}
         />
+        <List>
+          <ListRow icon="stats-chart-outline" title="Graphs on Home" subtitle={graphsSummary(settings.homeGraphs)} chevron onPress={() => router.push('/settings/home-graphs')} />
+        </List>
       </Section>
 
       <Section title="About">

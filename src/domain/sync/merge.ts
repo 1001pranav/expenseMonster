@@ -54,8 +54,10 @@ export interface MergePlan<T extends BaseRow> {
  * Decide what to apply from an incoming batch. Deletions are rows with deletedAt set, so they
  * merge like edits (tombstones). Applying the same batch twice is a no-op.
  * A conflict is a row changed here after the last sync with this peer AND different in the file.
+ * With `selfDeviceId`, "changed here" means saved by this phone: a version that reached it from a
+ * third phone is not this user's edit, and settles by newest edit instead of asking.
  */
-export function planMerge<T extends BaseRow>(local: Map<string, T>, incoming: T[], lastSyncWithPeer: string | null, policy: ConflictPolicy = 'newest'): MergePlan<T> {
+export function planMerge<T extends BaseRow>(local: Map<string, T>, incoming: T[], lastSyncWithPeer: string | null, policy: ConflictPolicy = 'newest', selfDeviceId?: string): MergePlan<T> {
   const plan: MergePlan<T> = { inserts: [], updates: [], skipped: 0, conflicts: [], autoResolved: 0 };
   for (const row of incoming) {
     const mine = local.get(row.id);
@@ -67,7 +69,7 @@ export function planMerge<T extends BaseRow>(local: Map<string, T>, incoming: T[
       plan.skipped++;
       continue;
     }
-    const editedHere = lastSyncWithPeer !== null && mine.updatedAt > lastSyncWithPeer;
+    const editedHere = lastSyncWithPeer !== null && mine.updatedAt > lastSyncWithPeer && (selfDeviceId === undefined || mine.deviceId === selfDeviceId);
     const editedThere = lastSyncWithPeer === null || row.updatedAt > lastSyncWithPeer;
     const conflict = editedHere && editedThere;
 

@@ -9,11 +9,12 @@ import { comparableChange, dayTotals, rangeTotals } from '@/domain/transactions'
 import type { Transaction } from '@/domain/types';
 import { saveSettings } from '@/db/repo';
 import { useStore } from '@/db/store';
-import { useCategoryMap, useConfirmed, useCycle, useDues, useMembers, usePending, useSelfId, useTable, useToday } from '@/data/hooks';
+import { useCategoryMap, useConfirmed, useCycle, useDues, useMembers, usePayday, usePending, useSelfId, useTable, useToday } from '@/data/hooks';
 import { Ionicons } from '@expo/vector-icons';
 import { Card, IconButton, IconCircle, List, Money, ProgressBar, Row, Txt, useMoneyText, type IconName } from '@/ui/components/core';
 import { formatINR, spokenINR } from '@/domain/money';
 import { smsCaptureAvailable } from '@/services/smsInbox';
+import { HomeGraphs } from '@/ui/components/HomeGraphs';
 import { DueRow, TxnRow, openPay } from '@/ui/components/rows';
 import { GlassButton, HeroCard, HeroScreen, ON_HERO, ON_HERO_MUTED } from '@/ui/components/Screen';
 import { useSmsRefresh } from '@/ui/hooks/useSmsRefresh';
@@ -38,6 +39,7 @@ export default function Home() {
   const selfId = useSelfId();
   const pending = usePending();
   const cycle = useCycle();
+  const payday = usePayday();
   // Pull down to check bank SMS now (only once SMS reading is set up).
   const sms = useSmsRefresh();
   // Far enough to reach the period's end (for safe-to-spend); the list shows the next 15 days.
@@ -50,6 +52,8 @@ export default function Home() {
   const monthName = MONTH_NAMES[parts(`${cycle.key}-01`).m - 1];
   const calendar = parts(cycle.start).d === 1;
   const periodName = calendar ? monthName : cycleLabel(cycle);
+  // The month before, for "than by this day in November"; a payday period says "last period" instead.
+  const prevMonth = calendar ? MONTH_NAMES[parts(addDays(cycle.start, -1)).m - 1] : null;
   const totals = useMemo(() => rangeTotals(confirmed, cycle.start, cycle.end), [confirmed, cycle]);
   const todays = useMemo(() => dayTotals(confirmed, today), [confirmed, today]);
   const budgetTotal = useMemo(() => budgetLimit(cycleUsage(budgets, confirmed, cycle)), [budgets, confirmed, cycle]);
@@ -194,6 +198,21 @@ export default function Home() {
       {showSetup ? (
         <Banner icon="checkmark-done-outline" title={`Getting started, ${setupDone} of ${setup.length} done`} subtitle={`Next: ${nextStep.label.toLowerCase()}`} action="Go" onPress={() => router.push(nextStep.href as never)} onClose={() => saveSettings({ setupDismissed: true })} />
       ) : null}
+
+      <HomeGraphs
+        txns={confirmed}
+        cycle={cycle}
+        today={today}
+        payday={payday}
+        cats={cats}
+        budgets={budgets}
+        members={members}
+        selfId={selfId}
+        budget={budgetTotal || null}
+        periodName={periodName}
+        month={calendar ? monthName : null}
+        prevMonth={prevMonth}
+      />
 
       <SectionHead title="Recent" action="All activity" onAction={() => router.push('/activity')} />
       {recent.length ? (

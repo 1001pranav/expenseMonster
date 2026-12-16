@@ -273,6 +273,8 @@ function makePhone(device: string, key: Uint8Array, policy: ConflictPolicy) {
     rows: () => [...txns().values()],
     conflicts: () => sync.loadConflicts(),
     resolve: (keys: string[], choice: 'mine' | 'theirs') => sync.resolveConflicts(keys, choice),
+    /** Conflicts as an earlier app version stored them. */
+    storeConflicts: async (list: unknown[]) => void db.meta.set('pendingConflicts', JSON.stringify(list)),
     merge: (bundle: Parameters<typeof sync.mergeBundle>[0]) => sync.mergeBundle(bundle, 'newest'),
     held: db.held,
     holds,
@@ -368,6 +370,72 @@ describe('per-record cloud sync between two phones', () => {
     await a.sync();
     expect(a.get(r1.id)?.amount).toBe(222);
     expect(await b.conflicts()).toHaveLength(0);
+  });
+
+  it('drops a waiting conflict once both phones hold the same version', async () => {
+    const a = makePhone('A', key, 'ask');
+    const b = makePhone('B', key, 'ask');
+    const r1 = a.add({ amount: 100 });
+    await a.sync();
+    await b.sync();
+    await a.edit(r1.id, { amount: 111 });
+    await b.edit(r1.id, { amount: 222 });
+    await a.sync();
+    expect((await b.sync()).pendingConflicts).toBe(1);
+    // A comes round to B's value: nothing is left to choose between.
+    await a.edit(r1.id, { amount: 222 });
+    await a.sync();
+    expect((await b.sync()).pendingConflicts).toBe(0);
+    expect(await b.conflicts()).toHaveLength(0);
+  });
+
+  it('only asks about edits made on this phone: a version that came from another phone settles by newest edit', async () => {
+    const a = makePhone('A', key, 'ask');
+    const b = makePhone('B', key, 'ask');
+    const c = makePhone('C', key, 'ask');
+    const r1 = a.add({ amount: 100 });
+    await a.sync();
+    await b.sync();
+    await c.sync();
+    // A's edit reaches B another way (a file, or B's personal backup), not through the family space.
+    const v = { ...a.get(r1.id)!, amount: 111, updatedAt: nextTime(), deviceId: 'A' };
+    await b.merge(validateBundle(buildBundle({ transactions: [v] }, { householdId: 'house', deviceId: 'A', deviceName: 'A', since: null })));
+    expect(b.get(r1.id)?.amount).toBe(111);
+    // C edits later and syncs. B never edited the entry: nothing for B's user to resolve.
+    await c.edit(r1.id, { amount: 333 });
+    await c.sync();
+    expect((await b.sync()).pendingConflicts).toBe(0);
+    expect(b.get(r1.id)?.amount).toBe(333);
+  });
+
+  it('settles conflicts saved by an older version for entries this phone never edited', async () => {
+    const a = makePhone('A', key, 'ask');
+    const b = makePhone('B', key, 'ask');
+    const r1 = a.add({ amount: 100 });
+    await a.sync();
+    await b.sync();
+    // B's copy is A's version; a conflict stored earlier still points at it.
+    const local = { ...b.get(r1.id)! };
+    const incoming = { ...local, amount: 999, deviceId: 'C', updatedAt: nextTime() };
+    await b.storeConflicts([{ table: 'transactions', from: 'C', local, incoming }]);
+    expect((await b.sync()).pendingConflicts).toBe(0);
+    expect(b.get(r1.id)?.amount).toBe(999);
+  });
+
+  it('keeps a stored conflict about an edit made here, with the current version shown', async () => {
+    const a = makePhone('A', key, 'ask');
+    const b = makePhone('B', key, 'ask');
+    const r1 = a.add({ amount: 100 });
+    await a.sync();
+    await b.sync();
+    await a.edit(r1.id, { amount: 111 });
+    await b.edit(r1.id, { amount: 222 });
+    await a.sync();
+    await b.sync();
+    // Edited again here while waiting: still B's call, and the screen shows the latest value.
+    await b.edit(r1.id, { amount: 223 });
+    expect((await b.sync()).pendingConflicts).toBe(1);
+    expect(((await b.conflicts())[0].local as Row).amount).toBe(223);
   });
 
   it('syncs deletions and never uploads private entries', async () => {

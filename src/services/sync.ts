@@ -5,7 +5,7 @@ import { buildBundle, bundleSize, validateBundle, type Bundle } from '@/domain/s
 import { isPlausibleTable, type HeldRecord } from '@/domain/sync/forward';
 import { isControlTable, screenIncoming, withControlRow } from '@/domain/sync/holds';
 import { open, seal } from '@/domain/sync/crypto';
-import { planMerge, type ConflictPolicy } from '@/domain/sync/merge';
+import { isNewer, planMerge, sameContent, type ConflictPolicy } from '@/domain/sync/merge';
 import { openRecord, planRecord, type Space } from '@/domain/sync/records';
 import { SYNC_TABLES, type BaseRow, type Peer, type TableName } from '@/domain/types';
 import { allRows, applyRemote, dropLocal, getMeta, getSyncMarks, holdRecords, listPeers, setAside, rowsByIds, saveIdentity, setMeta, setSyncMarks, update, upsertPeer } from '@/db/repo';
@@ -87,6 +87,50 @@ export async function loadConflicts(): Promise<PendingConflict[]> {
 
 const saveConflicts = (list: PendingConflict[]) => setMeta(CONFLICTS_KEY, JSON.stringify(list));
 
+const conflictKey = (c: { table: TableName; local: { id: string } }) => `${c.table}:${c.local.id}`;
+
+/**
+ * Re-check waiting conflicts against the rows as they are now. A conflict is only worth asking
+ * about while this phone's own edit is at stake and the two versions still differ:
+ * - the row is gone, or both sides now hold the same content: nothing to choose, dropped;
+ * - the local copy was last saved by another phone (it arrived by file or personal backup, or an
+ *   older version asked about it): settled by newest edit, dropped;
+ * - otherwise kept, showing the current local version.
+ */
+async function tidyPending(pending: Map<string, PendingConflict>): Promise<void> {
+  if (!pending.size) return;
+  const self = getState().identity.deviceId;
+  const byTable = new Map<TableName, PendingConflict[]>();
+  for (const c of pending.values()) byTable.set(c.table, [...(byTable.get(c.table) ?? []), c]);
+  for (const [table, list] of byTable) {
+    const rows = (await rowsByIds(table, list.map((c) => c.local.id))) as Map<string, BaseRow>;
+    const take: BaseRow[] = [];
+    for (const c of list) {
+      const now = rows.get(c.local.id);
+      if (!now || sameContent(now, c.incoming)) {
+        pending.delete(conflictKey(c));
+      } else if (now.deviceId !== self) {
+        if (isNewer(c.incoming, now)) take.push(c.incoming);
+        pending.delete(conflictKey(c));
+      } else {
+        pending.set(conflictKey(c), { ...c, local: now });
+      }
+    }
+    if (take.length) await applyRemote(table, take as never[]);
+  }
+}
+
+/** Re-check waiting conflicts (see tidyPending) and return how many are left. */
+export function tidyConflicts(): Promise<number> {
+  return serialMerge(async () => {
+    const pending = new Map((await loadConflicts()).map((c) => [conflictKey(c), c]));
+    const before = pending.size;
+    await tidyPending(pending);
+    if (before) await saveConflicts([...pending.values()]);
+    return pending.size;
+  });
+}
+
 let mergeQueue: Promise<unknown> = Promise.resolve();
 
 /**
@@ -116,8 +160,9 @@ export interface PulledRecord {
  */
 export function applyRecords(space: Space, page: PulledRecord[], policy: ConflictPolicy): Promise<{ received: number; unreadable: number; held: number; setAside: number }> {
   return serialMerge(async () => {
-    const pending = new Map((await loadConflicts()).map((c) => [`${c.table}:${c.local.id}`, c]));
+    const pending = new Map((await loadConflicts()).map((c) => [conflictKey(c), c]));
     const names = new Map((await listPeers()).map((p) => [p.deviceId, p.name]));
+    const self = getState().identity.deviceId;
     const writes = new Map<TableName, BaseRow[]>();
     const marks: { table: TableName; id: string; seq: number; updatedAt: string }[] = [];
     let received = 0;
@@ -165,7 +210,12 @@ export function applyRecords(space: Space, page: PulledRecord[], policy: Conflic
         marks.push({ table, id: incoming.id, seq, updatedAt: dirty ? (mark?.updatedAt ?? '') : (local?.updatedAt ?? incoming.updatedAt) });
         continue;
       }
-      const action = planRecord(local, incoming, dirty, policy);
+      // Changed since the last sync with this space, but not by this phone (it came by file or by
+      // personal backup): not this user's edit to defend, so the newest edit wins.
+      const ownEdit = dirty && local!.deviceId === self;
+      const action = planRecord(local, incoming, dirty, ownEdit ? policy : 'newest');
+      const k = `${table}:${incoming.id}`;
+      if (action.kind !== 'conflict') pending.delete(k);
       if (action.kind === 'insert' || action.kind === 'update') {
         writes.set(table, [...(writes.get(table) ?? []), incoming]);
         received++;
@@ -175,7 +225,7 @@ export function applyRecords(space: Space, page: PulledRecord[], policy: Conflic
         }
       }
       if (action.kind === 'conflict') {
-        pending.set(`${table}:${incoming.id}`, { table, from: names.get(incoming.deviceId) ?? 'another phone', local: local!, incoming });
+        pending.set(k, { table, from: names.get(incoming.deviceId) ?? 'another phone', local: local!, incoming });
       }
       // "same": the local row already matches; anything else: the server's version is now the base.
       marks.push({ table, id: incoming.id, seq, updatedAt: action.kind === 'same' ? local!.updatedAt : incoming.updatedAt });
@@ -184,6 +234,7 @@ export function applyRecords(space: Space, page: PulledRecord[], policy: Conflic
     await holdRecords(held, true);
     await setAside(aside, true);
     await setSyncMarks(space.id, marks);
+    await tidyPending(pending);
     await saveConflicts([...pending.values()]);
     if (controlChanged) await reconcileHolds();
     return { received, unreadable, held: held.length, setAside: aside.length };
@@ -197,7 +248,8 @@ async function mergeBundleNow(bundle: Bundle, policy: ConflictPolicy): Promise<O
   let ctx = await loadScreenContext();
   let controlChanged = false;
   // Conflicts are kept (not applied) until the user picks; newer files replace older pending ones.
-  const pending = new Map((await loadConflicts()).map((c) => [`${c.table}:${c.local.id}`, c]));
+  const pending = new Map((await loadConflicts()).map((c) => [conflictKey(c), c]));
+  const self = getState().identity.deviceId;
   for (const table of SYNC_TABLES) {
     const received = bundle.tables[table];
     if (!received?.length) continue;
@@ -211,7 +263,7 @@ async function mergeBundleNow(bundle: Bundle, policy: ConflictPolicy): Promise<O
     await setAside(aside, false);
     totals.setAside += aside.length;
     const local = new Map((await allRows(table)).map((r) => [r.id, r as BaseRow]));
-    const plan = planMerge(local, incoming, lastSync, policy);
+    const plan = planMerge(local, incoming, lastSync, policy, self);
     await applyRemote(table, [...plan.inserts, ...plan.updates] as never[]);
     totals.inserted += plan.inserts.length;
     totals.updated += plan.updates.length;
@@ -231,6 +283,7 @@ async function mergeBundleNow(bundle: Bundle, policy: ConflictPolicy): Promise<O
   await holdRecords(held, false);
   totals.held = held.length;
   if (controlChanged) await reconcileHolds();
+  await tidyPending(pending);
   totals.pendingConflicts = pending.size;
   await saveConflicts([...pending.values()]);
   return totals;
