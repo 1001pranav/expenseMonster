@@ -128,7 +128,7 @@ export function financeTools(snap: FinanceSnapshot, today: YMD): Record<string, 
     },
 
     upcoming_dues: {
-      description: 'Bills, EMIs, credit card payments and premiums that are overdue or due soon.',
+      description: 'Bills, EMIs, credit card payments, premiums and one-time payments (including money borrowed to pay back) that are overdue or due soon.',
       parameters: { type: 'object', properties: { days: { type: 'integer', description: 'Look this many days ahead (1-45).' } } },
       run: (args) => {
         const days = intArg(args.days, 14, 1, 45);

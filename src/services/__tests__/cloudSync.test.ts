@@ -473,6 +473,24 @@ describe('per-record cloud sync between two phones', () => {
     expect(server.calls).toEqual(['emx_space_head']);
   });
 
+  it('syncs a one-time due and the money paid against it, and sets aside a malformed one', async () => {
+    const a = makePhone('A', key, 'ask');
+    const b = makePhone('B', key, 'ask');
+    const due = (await a.raw('one_offs', { kind: 'collect', name: 'Goa trip share', person: 'Ravi', amount: 2_000_00, dueDate: '2026-09-25', remindDays: 1, categoryId: null, upiId: null, note: null, closed: 0, startTxnId: null })) as Row;
+    a.add({ type: 'transfer', amount: 500_00, linkType: 'oneoff', linkId: due.id });
+    expect((await a.sync()).sent).toBe(2);
+    expect(await b.sync()).toMatchObject({ received: 2, held: 0, unreadable: 0 });
+    expect(b.state().tables.one_offs).toEqual([expect.objectContaining({ id: due.id, person: 'Ravi', amount: 2_000_00, kind: 'collect' })]);
+    expect(b.rows().find((t) => t.linkId === due.id)).toMatchObject({ linkType: 'oneoff', amount: 500_00 });
+
+    // A phone with a bug sends one without its date: B keeps it aside instead of breaking Plan.
+    await a.raw('one_offs', { kind: 'pay', name: 'Broken', amount: 1, dueDate: null as never });
+    await a.sync();
+    await b.sync();
+    expect(b.state().tables.one_offs).toHaveLength(1);
+    expect(b.aside().length).toBe(1);
+  });
+
   it('keeps other households out', async () => {
     const a = makePhone('A', key, 'ask');
     a.add({ amount: 100 });

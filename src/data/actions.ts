@@ -5,11 +5,12 @@ import type { DueItem } from '@/domain/dues';
 import type { Paise } from '@/domain/money';
 import { advance } from '@/domain/recurrence';
 import { categoryRefs, resplit } from '@/domain/categories';
+import { settlementShape } from '@/domain/oneOffs';
 import { isLearned } from '@/domain/rules';
 import { isClearCapture, ruleKey } from '@/domain/transactions';
-import type { Bill, Biller, PayMethod, Scope, Transaction, TxnType } from '@/domain/types';
+import type { Bill, Biller, Category, OneOff, PayMethod, Scope, Transaction, TxnType } from '@/domain/types';
 import { findById, insert, insertMany, remove, restore, update, type NewRow } from '@/db/repo';
-import { CATEGORY_FOR } from '@/db/seed';
+import { CATEGORY_FOR, MEMBER_COLORS } from '@/db/seed';
 import { getState } from '@/db/store';
 
 export type TxnDraft = Partial<NewRow<'transactions'>> & { type: TxnType; amount: Paise };
@@ -230,6 +231,11 @@ export async function markDuePaid(due: DueItem, pay: PayInput): Promise<Transact
       await update('incomes', inc.id, { nextDate: advance(inc.nextDate, inc.frequency) });
       return t;
     }
+    case 'oneoff': {
+      const o = findById('one_offs', due.link.id);
+      if (!o) return null;
+      return saveTransaction({ ...common, ...settlementShape(o, 'cat_other'), payee: o.person?.trim() || o.name, linkType: 'oneoff', linkId: o.id, scope: o.scope });
+    }
     case 'biller': {
       // Prepaid recharge or LPG booking: create the "bill" record then pay it.
       const biller = findById('billers', due.link.id);
@@ -343,3 +349,76 @@ export async function moveAndDeleteCategory(from: string, to: string): Promise<n
 
 /** What points at a category, from the live tables. */
 export const refsOf = (id: string) => categoryRefs(id, getState().tables);
+
+// ── one-time dues ─────────────────────────────────────────────────────────
+
+export type OneOffDraft = Omit<NewRow<'one_offs'>, 'closed' | 'startTxnId'>;
+
+/**
+ * Save a one-time due. For money lent or borrowed, `start` also records the money changing hands now,
+ * as a transfer (not spending, not income), so the totals stay right when it comes back.
+ */
+export async function saveOneOff(data: OneOffDraft, id?: string, start?: { date: YMD; method: PayMethod; accountId: string | null }): Promise<OneOff> {
+  if (id) return update('one_offs', id, data as Partial<OneOff>);
+  const row = await insert('one_offs', { ...data, closed: 0, startTxnId: null });
+  if (start && data.kind !== 'pay') {
+    const t = await saveTransaction({
+      type: 'transfer',
+      amount: data.amount,
+      occurredAt: toISO(start.date, start.date === todayYMD() ? new Date().getHours() * 60 + new Date().getMinutes() : null),
+      method: start.method,
+      accountId: start.accountId,
+      categoryId: null,
+      payee: data.person?.trim() || data.name,
+      note: data.kind === 'collect' ? `Lent: ${data.name}` : `Borrowed: ${data.name}`,
+      flags: data.kind === 'collect' ? 'lent' : 'borrowed',
+      linkType: 'oneoff',
+      linkId: row.id,
+      scope: data.scope,
+    });
+    return update('one_offs', row.id, { startTxnId: t.id });
+  }
+  return row;
+}
+
+/** Settled outside the app, forgiven, or no longer needed: stop reminding. Undo with reopenOneOff. */
+export const closeOneOff = (id: string) => update('one_offs', id, { closed: 1 });
+export const reopenOneOff = (id: string) => update('one_offs', id, { closed: 0 });
+
+/** Delete a due, and the lent / borrowed entry made with it. Payments already made against it stay in your entries. */
+export async function deleteOneOff(id: string) {
+  const o = findById('one_offs', id);
+  await remove('one_offs', id);
+  if (o?.startTxnId && findById('transactions', o.startTxnId)) await remove('transactions', o.startTxnId);
+}
+
+export async function restoreOneOff(id: string) {
+  const o = await restore('one_offs', id);
+  if (o.startTxnId) await restore('transactions', o.startTxnId).catch(() => {});
+}
+
+// ── categories ────────────────────────────────────────────────────────────
+
+/**
+ * Add a category (from Categories, or straight from the form you're filling in). A live category with
+ * the same name and kind is reused instead of making a twin, and shown again if it was hidden.
+ */
+export async function addCategory(input: { name: string; icon?: string; kind: Category['kind']; parentId?: string | null }): Promise<{ category: Category; existed: boolean }> {
+  const name = input.name.trim().replace(/\s+/g, ' ');
+  if (!name) throw new Error('Give it a name');
+  const cats = getState().tables.categories.filter((c) => !c.deletedAt && c.kind === input.kind);
+  const same = cats.find((c) => c.name.trim().toLowerCase() === name.toLowerCase());
+  if (same) return { category: same.hidden ? await update('categories', same.id, { hidden: 0 }) : same, existed: true };
+  const last = Math.max(0, ...cats.map((c) => c.sortOrder));
+  const category = await insert('categories', {
+    name,
+    icon: input.icon ?? 'pricetag',
+    kind: input.kind,
+    parentId: input.parentId ?? null,
+    color: MEMBER_COLORS[0],
+    sortOrder: last + 10,
+    hidden: 0,
+    scope: 'household',
+  });
+  return { category, existed: false };
+}

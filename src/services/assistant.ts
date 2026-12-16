@@ -106,6 +106,7 @@ function snapshot(): FinanceSnapshot {
     bills: t.bills,
     policies: t.policies,
     incomes: t.incomes,
+    oneOffs: t.one_offs,
     categories: t.categories,
     budgets: t.budgets,
     payday: paydayOf(getState().settings),

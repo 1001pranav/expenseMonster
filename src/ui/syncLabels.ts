@@ -22,6 +22,7 @@ export const TABLE_LABEL: Record<string, string> = {
   household: 'Household head',
   sync_holds: 'Review rule',
   goals: 'Goal',
+  one_offs: 'One-time due',
 };
 const MONEY = /amount|principal|emi|premium|limit|total|minDue|fixedAmount|sumAssured|lateFee|openingBalance|savedSoFar|monthlySaving|monthlyNeed|pensionMonthly/i;
 const rec = (r: BaseRow) => r as unknown as Record<string, unknown>;

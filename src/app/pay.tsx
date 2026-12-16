@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Pressable, View } from 'react-native';
 import { billerMeta } from '@/domain/bills';
 import { buildCardLedger } from '@/domain/creditCard';
-import type { DueItem } from '@/domain/dues';
+import { oneOffDue, type DueItem } from '@/domain/dues';
 import { formatDay, relativeDay, todayYMD, type YMD } from '@/domain/dates';
 import { formatINR, type Paise } from '@/domain/money';
 import type { PayMethod } from '@/domain/types';
@@ -28,9 +28,16 @@ export default function Pay() {
   const overrides = useTable('card_overrides');
   const billers = useTable('billers');
   const loans = useTable('loans');
+  const oneOffs = useTable('one_offs');
   const due = useMemo<DueItem | undefined>(() => {
     const found = dues.find((d) => d.key === dueKey);
-    if (found || !dueKey?.startsWith('biller:')) return found;
+    if (found) return found;
+    // A one-time due set far ahead (beyond the list's horizon) can still be paid early.
+    if (dueKey?.startsWith('oneoff:')) {
+      const o = oneOffs.find((x) => x.id === dueKey.slice(7));
+      return o ? (oneOffDue(o, txns, today) ?? undefined) : undefined;
+    }
+    if (!dueKey?.startsWith('biller:')) return found;
     // Ad-hoc prepaid recharge / LPG booking that isn't due yet.
     const b = billers.find((x) => x.id === dueKey.slice(7));
     if (!b) return undefined;
@@ -49,7 +56,7 @@ export default function Pay() {
       icon: meta.icon,
       incoming: false,
     };
-  }, [dues, dueKey, billers, today]);
+  }, [dues, dueKey, billers, oneOffs, txns, today]);
 
   const cardOptions = useMemo(() => {
     if (due?.link?.type !== 'card') return null;

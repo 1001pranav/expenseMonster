@@ -6,6 +6,7 @@ import { buildCardLedger } from '@/domain/creditCard';
 import { formatDay, relativeDay } from '@/domain/dates';
 import { loanEmisPaid } from '@/domain/dues';
 import { loanProgress, scheduleFor } from '@/domain/emi';
+import { oneOffMeta, oneOffSubtitle, oneOffTitle, viewOneOff, type OneOffView } from '@/domain/oneOffs';
 import { FREQUENCY_LABEL } from '@/domain/recurrence';
 import { useDues, useTable, useToday } from '@/data/hooks';
 import { Button, Chip, EmptyState, IconCircle, List, ListRow, Money, Pill, ProgressBar, Row, Section, Stat, Txt, useMoneyText, type IconName } from '@/ui/components/core';
@@ -16,9 +17,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { BudgetsBody, BudgetsHero } from '../budgets';
 import { fonts, space, useTheme } from '@/ui/theme';
 
-type Seg = 'all' | 'loans' | 'cards' | 'bills' | 'insurance';
+type Seg = 'all' | 'oneoff' | 'loans' | 'cards' | 'bills' | 'insurance';
 const SEGS: { key: Seg; label: string; icon: IconName }[] = [
   { key: 'all', label: 'All', icon: 'list' },
+  { key: 'oneoff', label: 'One-time', icon: 'alarm' },
   { key: 'loans', label: 'Loans', icon: 'trending-down' },
   { key: 'cards', label: 'Cards', icon: 'card' },
   { key: 'bills', label: 'Bills', icon: 'flash' },
@@ -91,7 +93,7 @@ function DuesBody() {
         ))}
         <View style={{ width: space(2) }} />
       </ScrollView>
-      {seg === 'all' ? <AllDues /> : seg === 'loans' ? <Loans /> : seg === 'cards' ? <Cards /> : seg === 'bills' ? <Bills /> : <Insurance />}
+      {seg === 'all' ? <AllDues /> : seg === 'oneoff' ? <OneOffs /> : seg === 'loans' ? <Loans /> : seg === 'cards' ? <Cards /> : seg === 'bills' ? <Bills /> : <Insurance />}
     </>
   );
 }
@@ -104,7 +106,7 @@ function AllDues() {
   const later = dues.filter((d) => d.state === 'upcoming');
 
   if (!dues.length) {
-    return <EmptyState icon="calendar-outline" title="Nothing due" body="Add your loans, credit cards, bills and insurance to get a reminder before each one is due." action="Set up a reminder" onAction={() => router.push('/add')} />;
+    return <EmptyState icon="calendar-outline" title="Nothing due" body="Add your loans, credit cards, bills and insurance, or a one-time payment or money a friend owes you, to get a reminder before each one is due." action="Set up a reminder" onAction={() => router.push('/add')} />;
   }
   const group = (title: string, items: typeof dues) =>
     items.length ? (
@@ -121,6 +123,73 @@ function AllDues() {
       {group('Late', overdue)}
       {group('This week', week)}
       {group('Later', later)}
+    </>
+  );
+}
+
+/** One-time payments and money lent or borrowed: open ones by date, then the last few settled. */
+function OneOffs() {
+  const oneOffs = useTable('one_offs');
+  const txns = useTable('transactions');
+  const today = useToday();
+  const views = useMemo(() => oneOffs.map((o) => viewOneOff(o, txns, today)), [oneOffs, txns, today]);
+  const open = views.filter((v) => v.state !== 'settled').sort((a, b) => a.item.dueDate.localeCompare(b.item.dueDate));
+  const done = views
+    .filter((v) => v.state === 'settled')
+    .sort((a, b) => b.item.updatedAt.localeCompare(a.item.updatedAt))
+    .slice(0, 10);
+  const toCollect = open.filter((v) => v.incoming).reduce((a, v) => a + v.remaining, 0);
+  const toPay = open.filter((v) => !v.incoming).reduce((a, v) => a + v.remaining, 0);
+  const add = (kind: string) => router.push({ pathname: '/reminder/new', params: { kind } });
+
+  if (!oneOffs.length) {
+    return (
+      <>
+        <EmptyState icon="alarm-outline" title="Nothing one-time yet" body="A payment to make once, or money a friend owes you: add it with a date and get reminded until it's settled." action="Add a one-time payment" onAction={() => add('pay')} />
+        <Button title="Money I lent" icon="arrow-down-circle-outline" variant="secondary" onPress={() => add('collect')} />
+      </>
+    );
+  }
+  const row = (v: OneOffView) => {
+    const late = v.state === 'overdue';
+    return (
+      <ListRow
+        key={v.item.id}
+        leading={<IconCircle name={oneOffMeta(v.item.kind).icon.replace('-outline', '') as IconName} state={late ? 'expense' : v.incoming ? 'income' : undefined} size={36} />}
+        title={oneOffTitle(v.item)}
+        subtitle={v.state === 'settled' ? oneOffSubtitle(v) : `${late ? `Overdue since ${formatDay(v.item.dueDate)}` : `${relativeDay(v.item.dueDate, today)}, ${formatDay(v.item.dueDate)}`}${v.paid ? ` · ${oneOffSubtitle(v).split(' · ').slice(1).join(' · ')}` : ''}`}
+        right={<Money value={v.state === 'settled' ? v.item.amount : v.remaining} tone={v.state === 'settled' ? 'muted' : v.incoming ? 'income' : late ? 'expense' : 'default'} />}
+        chevron
+        onPress={() => router.push(`/reminder/${v.item.id}`)}
+      />
+    );
+  };
+  return (
+    <>
+      {toCollect || toPay ? (
+        <Row gap={2} style={{ paddingHorizontal: 4 }}>
+          <Stat label="To get back" value={toCollect} tone="income" />
+          <Stat label="To pay" value={toPay} />
+        </Row>
+      ) : null}
+      {open.length ? (
+        <Section title="Open">
+          <List>{open.map(row)}</List>
+        </Section>
+      ) : null}
+      <Row gap={1}>
+        <View style={{ flex: 1 }}>
+          <Button title="Payment" icon="add" variant="secondary" onPress={() => add('pay')} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button title="Lent / borrowed" icon="add" variant="secondary" onPress={() => add('collect')} />
+        </View>
+      </Row>
+      {done.length ? (
+        <Section title="Settled">
+          <List>{done.map(row)}</List>
+        </Section>
+      ) : null}
     </>
   );
 }

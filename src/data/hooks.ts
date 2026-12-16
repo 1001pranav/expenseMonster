@@ -74,6 +74,7 @@ export function useDues(horizonDays = 45) {
           policies: tables.policies,
           incomes: tables.incomes,
           transactions: tables.transactions,
+          oneOffs: tables.one_offs,
         },
         today,
         horizonDays,

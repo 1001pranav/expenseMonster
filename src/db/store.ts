@@ -101,6 +101,7 @@ export const EMPTY_TABLES: Tables = {
   goals: [],
   holdings: [],
   trades: [],
+  one_offs: [],
 };
 
 interface State {

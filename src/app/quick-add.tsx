@@ -16,6 +16,7 @@ import { Button, Txt, type IconName } from '@/ui/components/core';
 import { Sheet, toast } from '@/ui/components/feedback';
 import { ChipSelect } from '@/ui/components/forms';
 import { GlassSheet, RoundButton, useGlass } from '@/ui/components/GlassSheet';
+import { NewCategorySheet } from '@/ui/components/NewCategorySheet';
 import { fonts, space, useTheme } from '@/ui/theme';
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'] as const;
@@ -65,6 +66,8 @@ export default function QuickAdd() {
   const [date, setDate] = useState<YMD>(today);
   const [saving, setSaving] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [newCat, setNewCat] = useState(0);
+  const [newCatOpen, setNewCatOpen] = useState(false);
 
   const categories = useSortedCategories(kind);
   // Worked out once per opening (and per type): the guess must not jump while the user types.
@@ -324,6 +327,17 @@ export default function QuickAdd() {
                     />
                   ))}
                   {categories.length > TOP_CATS ? <CatChip label={showAll ? 'Fewer' : 'More…'} dashed on={false} onPress={() => setShowAll((v) => !v)} idle="transparent" hairline={colors.borderStrong} /> : null}
+                  <CatChip
+                    label="+ New"
+                    dashed
+                    on={false}
+                    onPress={() => {
+                      setNewCat((k) => k + 1);
+                      setNewCatOpen(true);
+                    }}
+                    idle="transparent"
+                    hairline={colors.borderStrong}
+                  />
                 </>
               )}
             </ScrollView>
@@ -409,6 +423,16 @@ export default function QuickAdd() {
         allowCard={!moving}
         onClose={() => setChoosing(false)}
         onChange={(v) => setChosen(v)}
+      />
+      <NewCategorySheet
+        key={newCat}
+        visible={newCatOpen}
+        kind={kind}
+        onClose={() => setNewCatOpen(false)}
+        onCreated={(c) => {
+          setPicked(c.id);
+          setLoanId(null);
+        }}
       />
     </>
   );

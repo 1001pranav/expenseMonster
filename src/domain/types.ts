@@ -66,7 +66,7 @@ export type PayMethod = 'upi' | 'bank' | 'cash' | 'card' | 'wallet';
 export type TxnSource = 'manual' | 'ocr' | 'sms' | 'upi' | 'sync' | 'bill';
 export type TxnStatus = 'pending' | 'confirmed' | 'rejected';
 /** What obligation a transaction pays / settles. */
-export type LinkType = 'bill' | 'loan' | 'policy' | 'card' | 'income' | 'investment' | null;
+export type LinkType = 'bill' | 'loan' | 'policy' | 'card' | 'income' | 'investment' | 'oneoff' | null;
 
 export interface Transaction extends BaseRow {
   type: TxnType;
@@ -390,6 +390,39 @@ export interface Goal extends BaseRow {
   remindDay: number | null;
 }
 
+/**
+ * What a one-time due is (domain/oneOffs.ts):
+ * - pay: a payment to make once (an expense when paid, filed under `categoryId`);
+ * - repay: money borrowed from someone, to give back (money moved, not spending);
+ * - collect: money lent to someone, to get back (money moved, not income).
+ */
+export type OneOffKind = 'pay' | 'repay' | 'collect';
+
+/**
+ * A one-time due with a date: "pay the plumber ₹1,500 by Friday", "Ravi owes me ₹2,000 since the trip".
+ * Payments against it are transactions with linkType 'oneoff' and linkId = its id; it is settled once
+ * they add up to `amount`, or when closed by hand (forgiven, or settled outside the app).
+ */
+export interface OneOff extends BaseRow {
+  kind: OneOffKind;
+  /** What it's for: "Plumber", "Goa trip share". */
+  name: string;
+  /** Who is paid, or who owes: free text, a friend needn't be a household member. */
+  person: string | null;
+  amount: Paise;
+  dueDate: YMD;
+  /** First reminder this many days before the due date (0 = on the day); another comes on the day. */
+  remindDays: number;
+  /** pay: category the payment is filed under. Null on repay / collect (never spending or income). */
+  categoryId: string | null;
+  upiId: string | null;
+  note: string | null;
+  /** 1 = settled by hand: nothing more is expected. */
+  closed: 0 | 1;
+  /** The transfer recording the money lent (collect) or received (repay) when it was added here, if any. */
+  startTxnId: string | null;
+}
+
 /** A phone in the household. Each phone publishes its own (id = its deviceId). */
 export interface Device extends BaseRow {
   name: string;
@@ -463,6 +496,7 @@ export interface TableMap {
   goals: Goal;
   holdings: Holding;
   trades: Trade;
+  one_offs: OneOff;
 }
 export type TableName = keyof TableMap;
 // Control tables first: a file or page that changes the head or a rule is applied before the data it covers.
@@ -488,5 +522,6 @@ export const SYNC_TABLES: TableName[] = [
   'rules',
   'sms_formats',
   'sms_senders',
+  'one_offs',
   'transactions',
 ];

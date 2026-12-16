@@ -159,11 +159,12 @@ export const TABLES: Record<TableName, Record<string, string>> = {
     remindDay: I,
   },
   holdings: { assetClass: TN, form: T, fundType: T, name: TN, symbol: T, unit: TN, purity: T, memberId: T, priceNow: I, priceAsOf: T, priceSource: T, faceValue: I, couponRate: R, maturityDate: T, closed: IN0, note: T, goalId: T, goalShares: T },
+  one_offs: { kind: TN, name: TN, person: T, amount: IN0, dueDate: TN, remindDays: 'INTEGER NOT NULL DEFAULT 1', categoryId: T, upiId: T, note: T, closed: IN0, startTxnId: T },
   trades: { holdingId: TN, side: TN, tradeDate: TN, amount: IN0, amountUnknown: IN0, quantity: I, unitPrice: I, charges: IN0, taxes: IN0, refRate: I, refSource: T, txnId: T },
 };
 
 /** Tables created after v1, by the migration that created them (older migrations must skip them). */
-const CREATED_IN: Partial<Record<TableName, number>> = { sms_formats: 2, devices: 5, household: 5, sync_holds: 5, key_grants: 6, holdings: 7, trades: 7, sms_senders: 14, goals: 17 };
+const CREATED_IN: Partial<Record<TableName, number>> = { sms_formats: 2, devices: 5, household: 5, sync_holds: 5, key_grants: 6, holdings: 7, trades: 7, sms_senders: 14, goals: 17, one_offs: 19 };
 /** Columns added to an existing table, by the migration that added them (with ALTER TABLE). */
 const ADDED_IN: Partial<Record<TableName, Record<string, number>>> = {
   devices: { publicKey: 6 },
@@ -284,4 +285,7 @@ export const MIGRATIONS: string[] = [
   // v18: a holding can be split across goals (goalShares, JSON; old rows read through goalId, so there is
   // nothing to backfill), and a goal can ask for a monthly reminder (remindDay; NULL = off).
   ['ALTER TABLE "holdings" ADD COLUMN "goalShares" TEXT;', 'ALTER TABLE "goals" ADD COLUMN "remindDay" INTEGER;'].join('\n'),
+  // v19: one-time dues (domain/oneOffs.ts): a payment to make once, money borrowed or lent. Payments against
+  // one are transactions with linkType 'oneoff'. Older app versions keep these records safely (domain/sync/forward.ts).
+  [createTable('one_offs', 19), 'CREATE INDEX IF NOT EXISTS one_offs_due ON one_offs(dueDate);'].join('\n'),
 ];

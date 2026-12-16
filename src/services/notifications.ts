@@ -11,6 +11,8 @@ const CHANNEL = 'dues';
 /** Goal reminders have their own channel: quieter than payment alerts, and mutable on their own in Android's settings. */
 const GOALS_CHANNEL = 'goals';
 const CATEGORY = 'due';
+/** Money coming in (lent money, expected income): "Mark received" instead of "Pay now" / "Mark paid". */
+const CATEGORY_IN = 'due-in';
 export const ACTION_PAY = 'pay';
 export const ACTION_PAID = 'paid';
 export const ACTION_SNOOZE = 'snooze';
@@ -40,6 +42,10 @@ export async function configureNotifications() {
   await Notifications.setNotificationCategoryAsync(CATEGORY, [
     { identifier: ACTION_PAY, buttonTitle: 'Pay now', options: { opensAppToForeground: true } },
     { identifier: ACTION_PAID, buttonTitle: 'Mark paid', options: { opensAppToForeground: true } },
+    { identifier: ACTION_SNOOZE, buttonTitle: 'Snooze 1 day', options: { opensAppToForeground: false } },
+  ]);
+  await Notifications.setNotificationCategoryAsync(CATEGORY_IN, [
+    { identifier: ACTION_PAID, buttonTitle: 'Mark received', options: { opensAppToForeground: true } },
     { identifier: ACTION_SNOOZE, buttonTitle: 'Snooze 1 day', options: { opensAppToForeground: false } },
   ]);
 }
@@ -84,6 +90,7 @@ export async function rescheduleAll(): Promise<number> {
       policies: tables.policies,
       incomes: tables.incomes,
       transactions: tables.transactions,
+      oneOffs: tables.one_offs,
     },
     today,
     60,
@@ -100,7 +107,7 @@ export async function rescheduleAll(): Promise<number> {
         title: r.title,
         body: r.body,
         data: { href: r.href, dueKey: r.dueKey },
-        categoryIdentifier: CATEGORY,
+        categoryIdentifier: r.incoming ? CATEGORY_IN : CATEGORY,
       },
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: CHANNEL },
     });
@@ -134,7 +141,8 @@ export async function rescheduleAll(): Promise<number> {
 export async function snooze(request: Notifications.NotificationRequest) {
   const at = new Date(Date.now() + 24 * 3600 * 1000);
   await Notifications.scheduleNotificationAsync({
-    content: { ...request.content, categoryIdentifier: CATEGORY } as Notifications.NotificationContentInput,
+    // Keeps its own buttons (pay or received); older snoozed ones had none recorded.
+    content: { ...request.content, categoryIdentifier: request.content.categoryIdentifier ?? CATEGORY } as Notifications.NotificationContentInput,
     trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: CHANNEL },
   });
 }
