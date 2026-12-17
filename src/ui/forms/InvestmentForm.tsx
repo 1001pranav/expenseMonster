@@ -100,7 +100,9 @@ export function InvestmentForm({ side: initialSide = 'buy', tradeId, holdingId, 
   const [chargesText, setChargesText] = useState(existing?.charges ? rupeesText(existing.charges) : '');
   const [taxesText, setTaxesText] = useState(existing?.taxes ? rupeesText(existing.taxes) : '');
   const [refRateText, setRefRateText] = useState(rupeesText(existing?.refRate ?? null));
-  const [recent, setRecent] = useState<TradeField[]>([]);
+  // An amount carried in (from the expense, or the saved trade) counts as entered: type the price
+  // or the grams and the other is worked out from it, as if the amount had been typed here.
+  const [recent, setRecent] = useState<TradeField[]>(amountText.trim() ? ['amount'] : []);
   const [soldAll, setSoldAll] = useState(existing?.side === 'sell' && existing.quantity === null);
   const [date, setDate] = useState<YMD>(existing?.tradeDate ?? (cashTxn ? isoToYMD(cashTxn.occurredAt) : (prefill?.date ?? today)));
   const [cashMode, setCashMode] = useState<CashMode>(existing && !existing.txnId ? 'none' : existingTxn && existing && existingTxn.amount !== existing.amount ? 'part' : 'full');
@@ -250,6 +252,10 @@ export function InvestmentForm({ side: initialSide = 'buy', tradeId, holdingId, 
   };
 
   const derivedHint = (f: TradeField) => (derived === f ? 'Calculated' : undefined);
+  // With the day's market rate: how much was paid over the metal's worth, as the holding's page shows it.
+  const refRate = money(refRateText);
+  const metalWorth = refRate && numbers.quantity ? Math.round((numbers.quantity * refRate) / 1000) : null;
+  const premium = metalWorth && numbers.amount ? numbers.amount - metalWorth : null;
   const unitName = unitLabel(unit, false) || 'unit';
   const sale = position?.sale;
 
@@ -459,7 +465,14 @@ export function InvestmentForm({ side: initialSide = 'buy', tradeId, holdingId, 
       ) : null}
 
       {isMetal && asInvestment && side === 'buy' ? (
-        <TextField label="Market rate that day (₹ per gram, optional)" value={refRateText} onChangeText={setRefRateText} keyboardType="decimal-pad" placeholder="From the jeweller's board or a rates site" hint="Shows how much went to making charges" />
+        <TextField
+          label="Market rate that day, per g"
+          value={refRateText}
+          onChangeText={setRefRateText}
+          keyboardType="decimal-pad"
+          placeholder="Optional: from the jeweller's board or a rates site"
+          hint={premium !== null && metalWorth ? `${formatINR(Math.abs(premium))} (${Math.round((Math.abs(premium) / metalWorth) * 100)}%) ${premium >= 0 ? 'over' : 'under'} the metal` : refRate ? 'Also becomes the current rate for valuing it' : undefined}
+        />
       ) : null}
 
       <DateField label="Date" value={date} onChange={setDate} />

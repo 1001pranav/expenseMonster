@@ -149,6 +149,18 @@ describe('saving investments', () => {
     expect(tables().holdings.filter((h) => h.priceNow === 7_800_00).map((h) => h.name).sort()).toEqual(['24K gold coin', 'Another coin']);
   });
 
+  it("the day's market rate noted with a purchase becomes that metal's current price, unless a later one is set", async () => {
+    const a = await saveInvestment(gold);
+    await saveInvestment({ ...gold, holding: { ...(gold.holding as object), name: '22K chain', purity: '916' } as never });
+    await saveInvestment({ ...gold, holding: { id: a.holdingId }, tradeDate: '2026-10-20', refRate: 7_900_00 });
+    const byName = (n: string) => tables().holdings.find((h) => h.name === n)!;
+    expect(byName('24K gold coin')).toMatchObject({ priceNow: 7_900_00, priceAsOf: '2026-10-20', priceSource: 'manual' });
+    expect(byName('22K chain').priceNow).toBeNull();
+    // An older purchase entered later doesn't overwrite the newer rate.
+    await saveInvestment({ ...gold, holding: { id: a.holdingId }, tradeDate: '2026-10-01', refRate: 7_100_00 });
+    expect(byName('24K gold coin').priceNow).toBe(7_900_00);
+  });
+
   it('applies a statement: prices matched holdings, links one, adds another as an opening balance', async () => {
     const coin = await saveInvestment({ ...gold, holding: { ...(gold.holding as object), assetClass: 'mf', unit: 'unit', name: 'PPFAS', symbol: '122639' } as never });
     const infy = await saveInvestment({ ...gold, holding: { ...(gold.holding as object), assetClass: 'equity', unit: 'share', name: 'Infosys', symbol: 'INE009A01021' } as never });
