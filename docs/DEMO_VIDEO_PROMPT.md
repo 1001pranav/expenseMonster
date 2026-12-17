@@ -11,7 +11,17 @@ These will ruin a recording if you miss them:
 - [ ] **Use a sideloaded build made with `EXPO_PUBLIC_SMS_CAPTURE=1`** if you want to show bank SMS import. The Play build doesn't have it.
 - [ ] **Put Supabase keys in the build** (`.env.local`), or cloud sync and cloud backup are hidden.
 - [ ] **Have a second phone** for QR pairing, file sync, conflicts, household head/review and removing a phone.
-- [ ] **Load fake demo data**: about 2 months of transactions, 2 accounts, 2 credit cards, 1 loan borrowed and 1 lent, a few bills (electricity, rent, prepaid, LPG), 1 insurance policy, 2 family members, a few investments (gold, a mutual fund, shares, a bond), 1 goal. No real names, numbers, UPI IDs or card digits.
+- [ ] **Use the migrated data** already in the app. Before recording, check that it has something for every chapter. If not, that screen is empty on camera. Add the missing items by hand (and delete them afterwards if they aren't real):
+  - [ ] at least 2 months of transactions (for the trend and 12-month charts), with a split and a private entry
+  - [ ] 2+ accounts and a credit card with a statement day, a refund and a card EMI
+  - [ ] a loan borrowed **and** one lent
+  - [ ] variable, fixed, prepaid and LPG bills, and one autopay
+  - [ ] an insurance policy with an upcoming renewal
+  - [ ] 2+ family members and something owed between them (for settle-up)
+  - [ ] investments, including a sale (for FIFO gain and the Tax screen)
+  - [ ] a goal, and budgets for this month
+  - [ ] a one-time due and an item in the Review inbox
+- [ ] **This is real financial data.** Before sending the video to anyone, blur amounts, payee and member names, UPI IDs, card/account digits and the CDSL/NSDL screen. Or record from a copy, using a backup restored on a second phone, where you can rename things freely.
 - [ ] Keep ready: a GPay/PhonePe payment screenshot, a sample bank SMS, a CDSL/NSDL statement PDF (fake or redacted).
 - [ ] Turn on Do Not Disturb (except the app's own notifications), set the battery to 100%, and use a clean status bar.
 - [ ] Record **one clip per chapter** below, named `01_setup.mp4`, `02_household.mp4` and so on, with `adb shell screenrecord` or the phone's own recorder.
@@ -43,7 +53,11 @@ Format:
   the technical notes I give per chapter. Keep it short; it's for a technical reader.
 - Zoom or highlight the tap that matters. Never show a feature I didn't record. If a clip
   is missing, put a placeholder card "Clip missing: <chapter>" and tell me.
-- All on-screen data is fake demo data. Blur anything that still looks personal.
+- The recordings use REAL household data migrated into the app. Blur every amount
+  that identifies us, plus payee names, family member names, UPI IDs, phone numbers,
+  card/account digits and statement PDFs. Totals and chart shapes can stay. Don't read
+  real amounts or names aloud in the narration; say "a grocery expense", not the
+  payee. List every frame you were unsure about so I can check it.
 - Brand: font Manrope, logo and colours from the assets I provide.
 - BEFORE rendering: give me the full script and shot list per chapter for approval.
 
