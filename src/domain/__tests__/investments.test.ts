@@ -5,6 +5,9 @@ import {
   fieldToDerive,
   formatQuantity,
   investedByOwner,
+  isFresh,
+  lastMetalRate,
+  lastPaid,
   ledger,
   legacyInvestmentExpenses,
   parseQuantity,
@@ -12,6 +15,7 @@ import {
   premiumOverMetal,
   quantityText,
   sameMetal,
+  startPurchase,
   summarizeHoldings,
   unitFor,
 } from '../investments';
@@ -264,3 +268,57 @@ describe('amounts left out', () => {
   });
 });
 
+
+describe('rates to start a purchase from', () => {
+  it('last paid: the latest purchase of that holding, with a price or one worked out from it', () => {
+    const trades = [
+      trade({ id: 'a', tradeDate: '2026-10-01', unitPrice: 7_000_00 }),
+      trade({ id: 'b', tradeDate: '2026-10-20', amount: 1_030_00, taxes: 30_00, quantity: 125 }), // ₹1,000 for 0.125 g
+      trade({ id: 'c', tradeDate: '2026-10-25', side: 'sell', unitPrice: 9_000_00 }),
+      trade({ id: 'd', tradeDate: '2026-10-28', holdingId: 'other', unitPrice: 9_500_00 }),
+      trade({ id: 'e', tradeDate: '2026-10-30', amountUnknown: 1, quantity: 1_000 }), // nothing to go on
+    ];
+    expect(lastPaid('h', trades)).toEqual({ rate: 8_000_00, date: '2026-10-20', taxRate: 0.03 });
+    expect(lastPaid('nothing', trades)).toBeNull();
+  });
+
+  it('market rate: the latest price or noted rate across that metal and purity, never a fund or bond', () => {
+    const coin = holding({ id: 'coin', form: 'coin', purity: '999', priceNow: 7_800_00, priceAsOf: '2026-10-10' });
+    const digital = holding({ id: 'dig', form: 'digital', purity: '999' });
+    const chain = holding({ id: 'chain', purity: '916', priceNow: 9_999_00, priceAsOf: '2026-12-01' });
+    const trades = [trade({ holdingId: 'dig', tradeDate: '2026-10-15', refRate: 7_900_00 }), trade({ holdingId: 'chain', tradeDate: '2026-12-02', refRate: 9_000_00 })];
+    const kind = { assetClass: 'gold' as const, form: 'digital', purity: '999', unit: 'g' as const };
+    expect(lastMetalRate(kind, [coin, digital, chain], trades)).toEqual({ rate: 7_900_00, date: '2026-10-15' });
+    expect(lastMetalRate({ ...kind, form: 'etf', unit: 'unit' }, [coin], trades)).toBeNull();
+  });
+
+  it('is filled in only while it is a week old or less', () => {
+    expect(isFresh({ rate: 1, date: '2026-10-08' }, '2026-10-15')).toBe(true);
+    expect(isFresh({ rate: 1, date: '2026-10-07' }, '2026-10-15')).toBe(false);
+    expect(isFresh(null, '2026-10-15')).toBe(false);
+    // An older purchase entered now: today's rate doesn't stand for a day a month back.
+    expect(isFresh({ rate: 1, date: '2026-11-15' }, '2026-10-15')).toBe(false);
+    expect(isFresh({ rate: 1, date: '2026-10-20' }, '2026-10-15')).toBe(true);
+  });
+
+  it('starts a purchase: last price paid, else the market rate; GST taken out before the grams', () => {
+    const today = '2026-12-17';
+    const paid = { rate: 12_936_00, date: '2026-12-16', taxRate: 0.03 };
+    const market = { rate: 12_931_96, date: '2026-12-17' };
+    // ₹1,000 with 3% GST: ₹970.87 of gold at ₹12,936 a gram is 0.075 g, not 0.077 g.
+    expect(startPurchase({ amount: 1_000_00, paid, market, form: 'digital', date: today })).toEqual({
+      unitPrice: { rate: 12_936_00, date: '2026-12-16', from: 'paid' },
+      refRate: market,
+      taxes: 29_13,
+      taxRate: 0.03,
+      quantity: 75,
+      stale: null,
+    });
+    // A first purchase of digital gold: the market rate, and GST at 3% even with none recorded before.
+    expect(startPurchase({ amount: 1_000_00, paid: null, market, form: 'digital', date: today })).toMatchObject({ unitPrice: { rate: 12_931_96, from: 'market' }, taxes: 29_13 });
+    // Jewellery: no taxes guessed (making charges vary), and no amount yet means no grams.
+    expect(startPurchase({ amount: null, paid: null, market, form: 'jewellery', date: today })).toMatchObject({ taxes: null, quantity: null });
+    // A month-old rate isn't filled in, only offered as a reminder.
+    expect(startPurchase({ amount: 1_000_00, paid: { ...paid, date: '2026-11-10' }, market: null, form: 'digital', date: today })).toMatchObject({ unitPrice: null, quantity: null, stale: { rate: 12_936_00, date: '2026-11-10' } });
+  });
+});
