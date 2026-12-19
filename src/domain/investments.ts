@@ -1,6 +1,6 @@
 import type { Paise } from './money';
 import { flagsOf, isLive } from './transactions';
-import type { YMD } from './dates';
+import { diffDays, type YMD } from './dates';
 import type { AssetClass, Holding, QuantityUnit, Trade, Transaction } from './types';
 
 /**
@@ -412,5 +412,95 @@ export function premiumOverMetal(t: Trade): { metal: Paise; premium: Paise; shar
 }
 
 /** Holdings that one metal rate applies to: same metal and purity, by weight (not ETFs or bonds). */
-export const sameMetal = (a: Holding, b: Holding) =>
+type MetalKind = Pick<Holding, 'assetClass' | 'purity' | 'unit' | 'form'>;
+export const sameMetal = (a: MetalKind, b: MetalKind) =>
   (a.assetClass === 'gold' || a.assetClass === 'silver') && a.assetClass === b.assetClass && a.purity === b.purity && a.unit === 'g' && b.unit === 'g' && a.form !== 'sgb' && b.form !== 'sgb';
+
+// ── rates to start a purchase from ───────────────────────────────────────────
+
+/** A rate known on a day: paise per unit. */
+export interface KnownRate {
+  rate: Paise;
+  date: YMD;
+}
+
+/** Further than this from the purchase, a rate is shown as a reminder but not filled in: gold moves about 1% a week. */
+export const RATE_FRESH_DAYS = 7;
+/** Close enough to `date` (before or after it) to stand for that day's rate. */
+export const isFresh = (r: KnownRate | null, date: YMD): r is KnownRate => !!r && Math.abs(diffDays(date, r.date)) <= RATE_FRESH_DAYS;
+
+const later = (a: KnownRate | null, b: KnownRate | null) => (!a ? b : !b ? a : b.date > a.date ? b : a);
+
+export interface LastPaid extends KnownRate {
+  /** Taxes on that purchase as a share of what the goods cost (0.03: GST on gold); null when none were entered. */
+  taxRate: number | null;
+}
+
+/**
+ * What was last paid per unit for this holding: its latest purchase with a price, or one worked out
+ * from its amount and quantity. Same holding means same platform or jeweller, so the same spread.
+ */
+export function lastPaid(holdingId: string, trades: Trade[]): LastPaid | null {
+  let best: (LastPaid & { at: string }) | null = null;
+  for (const t of trades) {
+    if (t.holdingId !== holdingId || t.side !== 'buy' || t.deletedAt) continue;
+    const goods = t.amountUnknown ? 0 : t.amount - t.charges - t.taxes;
+    const rate = t.unitPrice ?? (t.quantity && goods > 0 ? Math.round((goods * 1000) / t.quantity) : null);
+    if (!rate) continue;
+    const key = `${t.tradeDate}|${t.createdAt}`;
+    if (!best || key > best.at) best = { rate, date: t.tradeDate, taxRate: t.taxes > 0 && goods > 0 ? t.taxes / goods : null, at: key };
+  }
+  return best && { rate: best.rate, date: best.date, taxRate: best.taxRate };
+}
+
+/**
+ * The latest market rate known for this metal and purity: a price set on any such holding, or a
+ * day's rate noted with any of their purchases.
+ */
+export function lastMetalRate(kind: MetalKind, holdings: Holding[], trades: Trade[]): KnownRate | null {
+  if (!sameMetal(kind, kind)) return null;
+  const ids = new Set(holdings.filter((h) => !h.deletedAt && sameMetal(kind, h)).map((h) => h.id));
+  let best: KnownRate | null = null;
+  for (const h of holdings) {
+    if (ids.has(h.id) && h.priceNow && h.priceAsOf) best = later(best, { rate: h.priceNow, date: h.priceAsOf.slice(0, 10) });
+  }
+  for (const t of trades) {
+    if (ids.has(t.holdingId) && !t.deletedAt && t.refRate) best = later(best, { rate: t.refRate, date: t.tradeDate });
+  }
+  return best;
+}
+
+/** The taxes inside an amount that includes them: amount = goods × (1 + rate). */
+export const taxesIn = (amount: Paise, rate: number | null): Paise | null => (rate ? Math.round((amount * rate) / (1 + rate)) : null);
+
+/** GST on gold and silver, and on digital gold, which is charged on every purchase. */
+export const METAL_GST = 0.03;
+
+export interface PurchaseStart {
+  /** Price per unit to fill in, and where it came from. */
+  unitPrice: (KnownRate & { from: 'paid' | 'market' }) | null;
+  refRate: KnownRate | null;
+  taxes: Paise | null;
+  /** Taxes as a share of the goods' cost, to work them out again when the amount changes. */
+  taxRate: number | null;
+  /** Worked out from the amount, the price and the taxes. */
+  quantity: number | null;
+  /** The latest rate known, when too old to fill in: shown as a reminder. */
+  stale: KnownRate | null;
+}
+
+/**
+ * What a new gold or silver purchase on `date` can start with: the price last paid for this holding
+ * (same seller, same spread) or else the market rate, while either is within a week of it; taxes at the rate last
+ * paid (digital gold: GST, always charged); and so the grams, when the amount is already known.
+ */
+export function startPurchase(o: { amount: Paise | null; paid: LastPaid | null; market: KnownRate | null; form: string | null; date: YMD }): PurchaseStart {
+  const unitPrice = isFresh(o.paid, o.date) ? { ...o.paid, from: 'paid' as const } : isFresh(o.market, o.date) ? { ...o.market, from: 'market' as const } : null;
+  const refRate = isFresh(o.market, o.date) ? o.market : null;
+  const stale = unitPrice ? null : later(o.paid, o.market);
+  const taxRate = o.paid?.taxRate ?? (o.form === 'digital' ? METAL_GST : null);
+  // amount = goods × (1 + rate), so the taxes in it are amount × rate / (1 + rate).
+  const taxes = o.amount ? taxesIn(o.amount, taxRate) : null;
+  const quantity = o.amount && unitPrice ? derive('quantity', { amount: o.amount, quantity: null, unitPrice: unitPrice.rate, charges: 0, taxes: taxes ?? 0 }) : null;
+  return { unitPrice: unitPrice && { rate: unitPrice.rate, date: unitPrice.date, from: unitPrice.from }, refRate, taxes, taxRate, quantity, stale: stale && { rate: stale.rate, date: stale.date } };
+}

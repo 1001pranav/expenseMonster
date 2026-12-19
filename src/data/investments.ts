@@ -112,7 +112,21 @@ export async function saveInvestment(input: InvestmentInput, opts: { tradeId?: s
   };
   const saved = existing ? await update('trades', existing.id, trade) : await insert('trades', { ...trade, id: tradeId });
   if (holding.closed && input.side === 'buy') await update('holdings', holding.id, { closed: 0 });
+  await applyRefRate(holding, input.refRate, input.tradeDate);
   return saved;
+}
+
+/**
+ * The day's market rate noted with a gold or silver trade is the freshest price there is for that
+ * metal and purity: it becomes their current price, unless a later one is already set.
+ */
+async function applyRefRate(holding: Holding, rate: Paise | null, date: YMD): Promise<void> {
+  if (!rate || !sameMetal(holding, holding)) return;
+  const targets = getState().tables.holdings.filter((h) => h.id === holding.id || sameMetal(holding, h));
+  for (const h of targets) {
+    if (h.priceAsOf && h.priceAsOf.slice(0, 10) > date) continue;
+    await update('holdings', h.id, { priceNow: rate, priceAsOf: date, priceSource: 'manual' });
+  }
 }
 
 /** Delete a trade and its cash entry. */

@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { View } from 'react-native';
-import { addMonths, isoToYMD, toISO, type YMD } from '@/domain/dates';
+import { addMonths, isoToYMD, relativeDay, toISO, type YMD } from '@/domain/dates';
 import {
   ASSET_CLASSES,
   ASSET_ORDER,
@@ -9,13 +9,19 @@ import {
   derive,
   fieldToDerive,
   formatQuantity,
+  lastMetalRate,
+  lastPaid,
   ledger,
   liveTrades,
   parseQuantity,
   quantityText,
+  sameMetal,
+  startPurchase,
   summarizeHoldings,
+  taxesIn,
   unitFor,
   unitLabel,
+  type PurchaseStart,
   type TradeField,
   type TradeNumbers,
 } from '@/domain/investments';
@@ -43,6 +49,18 @@ const METHODS: { value: PayMethod; label: string; icon: IconName }[] = [
 type Purpose = 'investment' | 'own' | 'gift';
 /** How the money moved: all of it, part (the rest traded in), or none (a gift). */
 type CashMode = 'full' | 'part' | 'none';
+
+/** Fields filled in from known rates, until the user types in them. */
+type AutoField = 'price' | 'ref' | 'qty' | 'taxes';
+/** What a new purchase would start from: holding (or 'new'), and the kind when it's new. */
+interface Target {
+  holdingId: string;
+  date: YMD;
+  assetClass: AssetClass;
+  form: string | null;
+  purity: string | null;
+  side: Trade['side'];
+}
 
 /** 123456 paise → "1234.56", for editing. */
 const rupeesText = (p: Paise | null) => (p === null ? '' : String(p / 100));
@@ -95,14 +113,33 @@ export function InvestmentForm({ side: initialSide = 'buy', tradeId, holdingId, 
 
   // A trade saved without its amount opens with the field empty, not "0".
   const [amountText, setAmountText] = useState(rupeesText(existing ? (existing.amountUnknown ? null : existing.amount) : (cashTxn?.amount ?? prefill?.amount ?? null)));
-  const [qtyText, setQtyText] = useState(quantityText(existing?.quantity ?? null));
-  const [priceText, setPriceText] = useState(rupeesText(existing?.unitPrice ?? null));
-  const [chargesText, setChargesText] = useState(existing?.charges ? rupeesText(existing.charges) : '');
-  const [taxesText, setTaxesText] = useState(existing?.taxes ? rupeesText(existing.taxes) : '');
-  const [refRateText, setRefRateText] = useState(rupeesText(existing?.refRate ?? null));
-  const [recent, setRecent] = useState<TradeField[]>([]);
-  const [soldAll, setSoldAll] = useState(existing?.side === 'sell' && existing.quantity === null);
+
   const [date, setDate] = useState<YMD>(existing?.tradeDate ?? (cashTxn ? isoToYMD(cashTxn.occurredAt) : (prefill?.date ?? today)));
+
+  // A new gold or silver purchase starts from the rates already known (domain startPurchase).
+  const live = useMemo(() => liveTrades(trades, txns), [trades, txns]);
+  const startFor = (t: Target, amount: Paise | null): PurchaseStart | null => {
+    if (existing || t.side !== 'buy') return null;
+    const h = holdings.find((x) => x.id === t.holdingId);
+    const kind = h ?? { assetClass: t.assetClass, form: t.form, purity: t.purity, unit: unitFor(t.assetClass, t.form) };
+    if (!sameMetal(kind, kind)) return null;
+    return startPurchase({ amount, paid: h ? lastPaid(h.id, live) : null, market: lastMetalRate(kind, holdings, live), form: kind.form, date: t.date });
+  };
+  const [start, setStart] = useState(() => startFor({ holdingId: holdingChoice, assetClass, form, purity, side, date }, money(amountText)));
+  const [auto, setAuto] = useState<Set<AutoField>>(
+    () => new Set<AutoField>([start?.unitPrice ? 'price' : null, start?.refRate ? 'ref' : null, start?.quantity ? 'qty' : null, start?.taxes ? 'taxes' : null].filter((f): f is AutoField => f !== null)),
+  );
+
+  const [qtyText, setQtyText] = useState(quantityText(existing?.quantity ?? start?.quantity ?? null));
+  const [priceText, setPriceText] = useState(rupeesText(existing?.unitPrice ?? start?.unitPrice?.rate ?? null));
+  const [chargesText, setChargesText] = useState(existing?.charges ? rupeesText(existing.charges) : '');
+  const [taxesText, setTaxesText] = useState(existing?.taxes ? rupeesText(existing.taxes) : start?.taxes ? rupeesText(start.taxes) : '');
+  const [refRateText, setRefRateText] = useState(rupeesText(existing?.refRate ?? start?.refRate?.rate ?? null));
+  // An amount carried in (from the expense, or the saved trade) counts as entered: type the price
+  // or the grams and the other is worked out from it, as if the amount had been typed here. A price
+  // filled in counts too, so the grams are worked out from the two.
+  const [recent, setRecent] = useState<TradeField[]>(() => [amountText.trim() ? 'amount' : null, start?.unitPrice ? 'unitPrice' : null].filter((f): f is TradeField => f !== null));
+  const [soldAll, setSoldAll] = useState(existing?.side === 'sell' && existing.quantity === null);
   const [cashMode, setCashMode] = useState<CashMode>(existing && !existing.txnId ? 'none' : existingTxn && existing && existingTxn.amount !== existing.amount ? 'part' : 'full');
   const [cashText, setCashText] = useState(rupeesText(existingTxn?.amount ?? null));
   const [method, setMethod] = useState<PayMethod>(cashTxn?.method ?? 'upi');
@@ -130,6 +167,9 @@ export function InvestmentForm({ side: initialSide = 'buy', tradeId, holdingId, 
   /** Edit one of amount / quantity / price, then fill in the one touched least recently. */
   const edit = (field: TradeField | 'charges' | 'taxes', text: string) => {
     const next = { amountText, qtyText, priceText, chargesText, taxesText, [`${field === 'unitPrice' ? 'price' : field === 'quantity' ? 'qty' : field}Text`]: text };
+    // GST on a metal purchase follows the amount while it's the filled-in figure (or still empty).
+    const taxesFollow = field === 'amount' && !!start?.taxRate && (auto.has('taxes') || !taxesText.trim());
+    if (taxesFollow) next.taxesText = rupeesText(money(text) === null ? null : taxesIn(money(text)!, start!.taxRate));
     const order = field === 'charges' || field === 'taxes' ? recent : ([field, ...recent.filter((f) => f !== field)] as TradeField[]);
     const n: TradeNumbers = {
       amount: money(next.amountText),
@@ -149,6 +189,41 @@ export function InvestmentForm({ side: initialSide = 'buy', tradeId, holdingId, 
     setChargesText(next.chargesText);
     setTaxesText(next.taxesText);
     setRecent(order);
+    // Typed over: no longer a filled-in figure. One worked out from it isn't either.
+    const typed = ({ quantity: 'qty', unitPrice: 'price', amount: null, charges: null, taxes: 'taxes' } as const)[field];
+    setAuto((a) => {
+      const kept = new Set([...a].filter((f) => f !== typed && !(f === 'qty' && target === 'quantity')));
+      if (taxesFollow) kept[next.taxesText ? 'add' : 'delete']('taxes');
+      return kept;
+    });
+  };
+
+  /**
+   * The holding or kind changed: fill in again what was filled in before (or is empty), from the
+   * rates known for the new one; leave alone what the user typed.
+   */
+  const retarget = (t: Target) => {
+    const s = startFor(t, money(amountText));
+    setStart(s);
+    const free = (f: AutoField, text: string) => auto.has(f) || !text.trim();
+    const next = new Set<AutoField>();
+    const fill = (f: AutoField, text: string, value: string | null, set: (v: string) => void) => {
+      if (!free(f, text)) return;
+      set(value ?? '');
+      if (value) next.add(f);
+    };
+    // Grams only from a price and taxes that are filled in too, never mixed with typed ones.
+    const priceFilled = !!s?.unitPrice && free('price', priceText);
+    const taxesFilled = free('taxes', taxesText) && !!s?.taxes;
+    fill('price', priceText, s?.unitPrice ? rupeesText(s.unitPrice.rate) : null, setPriceText);
+    fill('ref', refRateText, s?.refRate ? rupeesText(s.refRate.rate) : null, setRefRateText);
+    fill('taxes', taxesText, s?.taxes ? rupeesText(s.taxes) : null, setTaxesText);
+    const amount = money(amountText);
+    const taxes = taxesFilled ? (s?.taxes ?? 0) : (money(taxesText) ?? 0);
+    const grams = priceFilled && amount ? derive('quantity', { amount, quantity: null, unitPrice: s!.unitPrice!.rate, charges: money(chargesText) ?? 0, taxes }) : null;
+    fill('qty', qtyText, grams ? quantityText(grams) : null, setQtyText);
+    setAuto(next);
+    if (priceFilled) setRecent([...(amountText.trim() ? (['amount'] as TradeField[]) : []), 'unitPrice']);
   };
 
   // What the chosen holding has now (without the trade being edited), and what this sale would realise.
@@ -250,6 +325,20 @@ export function InvestmentForm({ side: initialSide = 'buy', tradeId, holdingId, 
   };
 
   const derivedHint = (f: TradeField) => (derived === f ? 'Calculated' : undefined);
+  // Where the filled-in figures came from, while they're still as filled in.
+  const startNote = (() => {
+    if (!start || !hasQuantity || soldAll || !asInvestment) return null;
+    if (start.stale && !priceText.trim()) return `Last rate known: ${formatINR(start.stale.rate)} per g, ${relativeDay(start.stale.date, today).toLowerCase()}. Not within a week of this date, so not filled in.`;
+    const parts = [
+      auto.has('price') && start.unitPrice ? `price from ${start.unitPrice.from === 'paid' ? 'your last purchase' : 'the market rate'} (${relativeDay(start.unitPrice.date, today).toLowerCase()})` : null,
+      auto.has('taxes') && start.taxRate ? `GST at ${Math.round(start.taxRate * 1000) / 10}%` : null,
+    ].filter(Boolean);
+    return parts.length ? `Filled in: ${parts.join(', ')}. Check against the receipt.` : null;
+  })();
+  // With the day's market rate: how much was paid over the metal's worth, as the holding's page shows it.
+  const refRate = money(refRateText);
+  const metalWorth = refRate && numbers.quantity ? Math.round((numbers.quantity * refRate) / 1000) : null;
+  const premium = metalWorth && numbers.amount ? numbers.amount - metalWorth : null;
   const unitName = unitLabel(unit, false) || 'unit';
   const sale = position?.sale;
 
@@ -265,7 +354,9 @@ export function InvestmentForm({ side: initialSide = 'buy', tradeId, holdingId, 
           value={side}
           onChange={(v) => {
             setSide(v);
-            if (v === 'sell' && holdingChoice === 'new') setHoldingChoice(holdingOptions[0]?.value ?? 'new');
+            const h = v === 'sell' && holdingChoice === 'new' ? (holdingOptions[0]?.value ?? 'new') : holdingChoice;
+            setHoldingChoice(h);
+            retarget({ holdingId: h, assetClass, form, purity, side: v, date });
           }}
           options={[
             { value: 'buy', label: 'Buy' },
@@ -284,10 +375,13 @@ export function InvestmentForm({ side: initialSide = 'buy', tradeId, holdingId, 
                 icon={ASSET_CLASSES[c].icon as IconName}
                 selected={(chosen?.assetClass ?? assetClass) === c}
                 onPress={() => {
+                  const f = ASSET_CLASSES[c].forms[0]?.value ?? null;
+                  const p = ASSET_CLASSES[c].purities[0]?.value ?? null;
                   setAssetClass(c);
                   setHoldingChoice('new');
-                  setForm(ASSET_CLASSES[c].forms[0]?.value ?? null);
-                  setPurity(ASSET_CLASSES[c].purities[0]?.value ?? null);
+                  setForm(f);
+                  setPurity(p);
+                  retarget({ holdingId: 'new', assetClass: c, form: f, purity: p, side, date });
                 }}
               />
             ))}
@@ -299,7 +393,11 @@ export function InvestmentForm({ side: initialSide = 'buy', tradeId, holdingId, 
         <ChipSelect
           label={side === 'buy' ? 'Add to' : 'Sold from'}
           value={holdingChoice}
-          onChange={(v) => v && setHoldingChoice(v)}
+          onChange={(v) => {
+            if (!v) return;
+            setHoldingChoice(v);
+            retarget({ holdingId: v, assetClass, form, purity, side, date });
+          }}
           options={[...holdingOptions, { value: 'new', label: side === 'buy' ? 'Something new' : 'Not recorded here' }]}
         />
       ) : null}
@@ -309,8 +407,28 @@ export function InvestmentForm({ side: initialSide = 'buy', tradeId, holdingId, 
 
       {!chosen ? (
         <>
-          {meta.forms.length ? <ChipSelect label="Form" value={form} onChange={(v) => setForm(v)} options={meta.forms} /> : null}
-          {isMetal && meta.purities.length ? <ChipSelect label="Purity" value={purity} onChange={(v) => setPurity(v)} options={meta.purities} /> : null}
+          {meta.forms.length ? (
+            <ChipSelect
+              label="Form"
+              value={form}
+              onChange={(v) => {
+                setForm(v);
+                retarget({ holdingId: holdingChoice, assetClass, form: v, purity, side, date });
+              }}
+              options={meta.forms}
+            />
+          ) : null}
+          {isMetal && meta.purities.length ? (
+            <ChipSelect
+              label="Purity"
+              value={purity}
+              onChange={(v) => {
+                setPurity(v);
+                retarget({ holdingId: holdingChoice, assetClass, form, purity: v, side, date });
+              }}
+              options={meta.purities}
+            />
+          ) : null}
           {isJewellery ? (
             <Field label="This jewellery is">
               <Segmented
@@ -435,6 +553,11 @@ export function InvestmentForm({ side: initialSide = 'buy', tradeId, holdingId, 
           </View>
         </Row>
       ) : null}
+      {startNote ? (
+        <Txt variant="small" tone="muted">
+          {startNote}
+        </Txt>
+      ) : null}
       {hasQuantity && !asInvestment && purpose === 'own' ? <TextField label="Grams (optional)" value={qtyText} onChangeText={setQtyText} keyboardType="decimal-pad" placeholder="Noted on the entry" /> : null}
 
       <TextField
@@ -459,10 +582,27 @@ export function InvestmentForm({ side: initialSide = 'buy', tradeId, holdingId, 
       ) : null}
 
       {isMetal && asInvestment && side === 'buy' ? (
-        <TextField label="Market rate that day (₹ per gram, optional)" value={refRateText} onChangeText={setRefRateText} keyboardType="decimal-pad" placeholder="From the jeweller's board or a rates site" hint="Shows how much went to making charges" />
+        <TextField
+          label="Market rate that day, per g"
+          value={refRateText}
+          onChangeText={(t) => {
+            setRefRateText(t);
+            setAuto((a) => new Set([...a].filter((f) => f !== 'ref')));
+          }}
+          keyboardType="decimal-pad"
+          placeholder="Optional: from the jeweller's board or a rates site"
+          hint={premium !== null && metalWorth ? `${formatINR(Math.abs(premium))} (${Math.round((Math.abs(premium) / metalWorth) * 100)}%) ${premium >= 0 ? 'over' : 'under'} the metal` : refRate ? 'Also becomes the current rate for valuing it' : undefined}
+        />
       ) : null}
 
-      <DateField label="Date" value={date} onChange={setDate} />
+      <DateField
+        label="Date"
+        value={date}
+        onChange={(d) => {
+          setDate(d);
+          retarget({ holdingId: holdingChoice, assetClass, form, purity, side, date: d });
+        }}
+      />
 
       {asInvestment ? (
         <Field label={side === 'buy' ? 'Paid' : 'Money'}>
