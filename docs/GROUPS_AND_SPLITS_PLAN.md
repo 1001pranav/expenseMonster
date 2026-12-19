@@ -1,6 +1,6 @@
 # Groups, friends and shared spending: plan
 
-Status: **plan, nothing built.** Brief: "if we go on a trip, group all its expenses together; and think
+Status: **plan, nothing built.** Decisions taken 2026-12-19 (§8); decision 1 is open. Brief: "if we go on a trip, group all its expenses together; and think
 wider, like spending between friends that needs keeping a record of."
 
 What the app has today, and what is missing:
@@ -64,11 +64,13 @@ This adds two building blocks, and most of the wider ideas come out of combining
    "Rahul paid you back?" against their open balance, a transfer, not income. The same lookup already
    exists for household members (`memberForVpa`). This is worth more than it looks.
 
-8. **Group spending still counts in the month, but stays out of everyday budgets by default.** The
-   money really left, so month totals include it. But a ₹40,000 trip shouldn't trip the Food budget
-   on day 3, or make next month's "you spent 30% less on food" meaningless. A group has its own budget;
-   it is kept out of category budgets and "usual month" comparisons unless its "Count in monthly
-   budgets" switch is on (§8, decision 1).
+8. **Group spending reaches the monthly budgets once the group is settled** (your decision, §8: open,
+   see my objection there). Month totals always include it: the money really left. While a group
+   is open, its household share counts against the group's own budget only. **Settle group** clears
+   every balance (each one repaid, or "won't collect", which turns it into your spending); from then
+   the group's share counts in the category budgets of the months it was spent. Rules this needs:
+   - A group with no people (a family trip, a renovation) has nothing to settle: **Finish** settles it.
+   - A group with no end date (flatmates) is never finished: it counts at once, as everyday spending.
 
 9. **No free-form tags.** Tags look flexible and become a mess (`#goa`, `#Goa`, `#goa2026`). A group
    has a name, dates, and an end. An entry belongs to **at most one group**: a work trip inside a
@@ -88,7 +90,8 @@ Ranked by value for what it costs, with the building blocks each one needs:
 | **Trip / event total**: what did Goa cost, by category, by day, against its budget | Group with dates | Group | Phase 1 |
 | **Active group**: while a trip is on, every new entry and SMS capture is put in it (one tap to take it out) | Group dates, or switched on | Group | Phase 1 |
 | **Big one-off projects**: renovation, wedding, house move, hospital stay (handy for insurance claims and 80D) | Group, no people | Group | Phase 1 |
-| **Spending without the trips**: Insights' month comparisons and budgets left undistorted | Group exclusion | Group | Phase 1 |
+| **Settle group**: clear every balance, then the group's spending joins the monthly budgets (§1.8) | Group settle | Group (+ split) | Phase 1, balances in phase 2 |
+| **Spending without the trips**: Insights' month comparisons without open groups | Group | Group | Phase 1 |
 | **Friend splits**: equal, exact amounts, or shares (2 shares for a couple) | Split on the entry | Person + split | Phase 2 |
 | **A friend paid for me**: my share is my spending, no money left my accounts, I owe them | Paid by a person | Person + split | Phase 2 |
 | **Balance per friend**, across groups and one-time dues, with "Remind on WhatsApp" carrying a UPI link | Person page | Person + split | Phase 2 |
@@ -132,7 +135,8 @@ Rules:
 ## 4. Data model
 
 ```
-people              -- new synced table: someone outside the household
+people              -- new table: someone outside the household. Private by default (scope
+                    -- 'personal': stays on this phone and its backups); "Share with family" syncs it
   name              TEXT
   phone             TEXT null
   upiId             TEXT null   -- to recognise their payments (§1.7) and for UPI links
@@ -147,8 +151,8 @@ groups              -- new synced table
   endDate           TEXT null   -- YMD; null = ongoing (flatmates)
   budget            INTEGER null  -- paise, for the household's share
   people            TEXT null   -- JSON [id]: members and people usually in it, to prefill splits
-  inBudgets         INTEGER     -- 0 | 1: count in monthly category budgets and comparisons (default 0)
-  closed            INTEGER     -- 0 | 1: no longer offered, never auto-assigned
+  settledAt         TEXT null   -- YMD it was settled (or finished): from then it counts in budgets
+                                -- (decision 1); also: no longer offered, never auto-assigned
   note              TEXT null
 
 transactions        -- new columns
@@ -156,6 +160,8 @@ transactions        -- new columns
   split             TEXT null   -- JSON {mode: 'equal'|'exact'|'shares', parts: [{who, amount, weight?}]}
                                 -- who = member id or person id; amounts are paise and add up to amount
   paidBy            TEXT null   -- person id when someone outside paid (then no account, no card)
+                                -- method 'none': no money left our accounts (a friend paid, or a
+                                -- balance written off at settle: linkType 'person', flag 'write-off')
 
 oneoffs             -- new column (phase 3)
   personId          TEXT null   -- the person, once picked; `person` text stays for older entries
@@ -175,8 +181,15 @@ Why each choice:
   flagged `received` when the money came in. A new `linkType` value needs nothing on older phones:
   they treat it as a plain transfer, which is correct.
 - **When a friend paid**, the entry has no `accountId` and no `cardId`. Its `method` needs a value
-  that is not `card` (the card ledger reads `method`): a new `'paid-by-other'` value, shown as
-  "Paid by Rahul".
+  that is not `card` (the card ledger reads `method`): a new `'none'` value ("no money left our
+  accounts"), shown as "Paid by Rahul". A balance written off at settle uses it too: an expense with
+  no account, linked to the person, shown as "Not collected from Rahul".
+- **Private people on shared entries** (decision 2). An entry shared with the family but split with a
+  private person syncs as usual. Family phones show that part as "a friend", without a name. `costOf`
+  is still right everywhere, because a part that isn't a household member's is never the household's
+  share. The person's balance, reminders and repayment recognition exist only on the phone that has
+  them. The cost of this choice: if two of you travel with Rahul, each phone has its own Rahul, and
+  their balances don't add up into one.
 
 New domain functions (pure, tested):
 
@@ -204,13 +217,20 @@ New domain functions (pure, tested):
 **Quick Add.** Only the group chip (preselected when active). No split UI: Quick Add must stay one
 screen. A split is added by opening the entry.
 
-**Group screen** (Hub → Groups, and from any entry's group chip):
+**Name** (decision 4): the section is **Groups & travel** (Hub, and the screen title). "New" asks
+**A trip** (dates, a travel icon, put on new entries automatically during its dates) or **A group**
+(people, no dates: flatmates, an office lunch group, a project). It is one table: a trip is a group
+with dates. On an entry the chip shows the group's own name ("✈ Goa trip").
+
+**Group screen** (from Groups & travel, and from any entry's group chip):
 
 - Household share against budget, total spent, days
 - By category, by day (the existing bar chart component)
 - Who paid what, who owes whom, **Settle up** (UPI link per person, or record cash)
 - **Share summary**: plain text, for WhatsApp
-- Close group. Closed groups are listed under "Past"
+- **Settle group** (or **Finish** with no people): each open balance is repaid or "won't collect";
+  then the group is settled and joins the monthly budgets (§1.8). Settled groups are listed under
+  "Past"
 
 **People** (Hub, next to Members): each person with their balance. The person page lists their splits,
 repayments and linked dues, and has **Remind on WhatsApp**: a prefilled message with a UPI link
@@ -219,8 +239,7 @@ repayments and linked dues, and has **Remind on WhatsApp**: a prefilled message 
 **Captures.** A UPI credit from a person's UPI ID becomes a draft "Rahul paid you back ₹1,000", a
 transfer against their balance. A debit during an active group is put in the group.
 
-**Activity** gets a group filter. **Insights** gets "Without groups" for month comparisons (on by
-default when any group is set to stay out of budgets). **Assistant** gets a tool: "How much did the Goa
+**Activity** gets a group filter. **Insights** gets "Without open groups" for month comparisons. **Assistant** gets a tool: "How much did the Goa
 trip cost?", "Who owes me money?".
 
 ## 6. Sync and compatibility
@@ -232,7 +251,7 @@ covers what this needs:
   to update; nothing is lost.
 - **New columns `groupId`, `split`, `paidBy`**: kept in `extra` on an older phone, and sent out again
   when it edits the entry.
-- **New values `linkType: 'person'`, `method: 'paid-by-other'`**: stored as text. An older phone sees
+- **New values `linkType: 'person'`, `method: 'none'`**: stored as text. An older phone sees
   a plain transfer (right) and an expense with an unknown method (no card, no account: harmless).
 
 **What an older phone gets wrong, until updated:** it doesn't know `split`, so it counts a friend-split
@@ -246,24 +265,45 @@ backup, file-sync and cloud round-trip test, as investments did.
 | Phase | Ships | Size | Visible change |
 |---|---|---|---|
 | **0. `costOf` everywhere** | `costOf` and `expenseParts`, and every expense sum moved onto them (totals, daily spend, budgets, spend views, Insights, checkup, assistant tools). Tests pin that every screen agrees. | M | None: no entry has a split yet. This is the point: the risky refactor lands alone. |
-| **1. Groups** | `groups` table, `groupId`, group chip in the forms, active group, group screen with budget and breakdowns, "Without groups" in Insights, exclusion from budgets, Activity filter, assistant tool | M | Trips and projects |
-| **2. People and splits** | `people` table, `split`, `paidBy`, the Split row, person balances, repayment transfers, repayments recognised from UPI, Settle up and Share summary on groups, People screen | L | Friends |
+| **1. Groups & travel** | `groups` table, `groupId`, group chip in the forms, active trip, group screen with budget and breakdowns, Finish / settle and the budget rule (§1.8), "Without open groups" in Insights, Activity filter, assistant tool | M | Trips and projects |
+| **2. People and splits** | `people` table (private by default), `split`, `paidBy`, the Split row, person balances, repayment transfers, write-offs, repayments recognised from UPI, Settle up and Share summary on groups, People screen | L | Friends |
 | **3. Built on top** | Reimbursements (a person like "Office" with the whole share), flatmates (splits prefilled on a group's bills), `OneOff.personId` with a "link to a person" action on old dues | M | Claims, flatmates |
 | **Later** | Gift ledger view, itemised split from a scanned bill | S each | |
 
 Phase 0 is only worth doing if phase 2 is wanted. If friends are dropped, phase 1 needs none of it:
 groups only label entries.
 
-## 8. Decisions for you
+## 8. Decisions
 
-1. **Group spending in monthly category budgets: out by default (recommended) or in?** Out keeps
-   the Food budget meaningful during a trip. In is simpler to explain ("budgets count everything").
-   Either way, each group has the switch.
-2. **Are people shared with the household by default?** Recommended: yes (a family trip's friends are
-   everyone's), with "Keep private" like entries have.
-3. **Multi-currency: skip (recommended)?** Say if you travel abroad often enough for rupee-only to hurt.
-4. **Name: "Groups"?** Alternatives: "Trips & events" (clear for trips, odd for flatmates),
-   "Collections". "Groups" is what Google Pay and Splitwise users already know.
+| # | Question | Answer |
+|---|---|---|
+| 1 | Group spending in monthly category budgets? | **Counted once the group is settled** (§1.8). **Open: see below** |
+| 2 | People shared with the household by default? | **No: private by default**, "Share with family" per person (§4) |
+| 3 | Multi-currency? | **Skipped** (§1.10) |
+| 4 | Name? | **Groups & travel** (§5) |
+
+### Decision 1: my objection, and a counter-proposal
+
+Your answer: include group spending in budgets, with a settle option, and count it once settled.
+The settle option is in (§5). Counting **only after** settling is where I disagree:
+
+1. **Budgets would lag reality by weeks.** A December trip settled in mid-January shows nothing in
+   December's Food budget during December, when a warning could still change anything. It turns red
+   in January, when it no longer helps.
+2. **Your share doesn't wait for settling.** The split is entered with each expense, so your share is
+   known the moment it's saved. Settling changes who owes whom, not what you spent. The one figure
+   that settling *does* change is money you never get back.
+3. **It needs special rules, and they leak.** Groups with no people need "Finish"; groups with no end
+   date need to count at once. A group nobody remembers to settle never reaches the budgets: spending
+   understated, silently, for good.
+
+**Counter-proposal:** count the household's share in budgets **as it is spent**, like any other
+entry. Keep **Settle group** for clearing balances. A balance marked "won't collect" becomes your
+spending on the day it's written off. It keeps your instinct that settling decides the final figure:
+the only part of the figure that changes at settlement is what isn't paid back. It also removes both
+special rules and `settledAt`'s effect on budgets (it stays as "Past").
+
+Until you choose, §1.8, §4 and §5 describe your version.
 
 ## 9. Deliberately not built
 
