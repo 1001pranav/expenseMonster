@@ -1,3 +1,4 @@
+import { LEGACY_INVEST_CATEGORY, isInvestment, isInvestmentSale } from './investments';
 import { parseSplits } from './transactions';
 import type { Biller, Budget, Category, CategoryRule, RecurringIncome, Transaction } from './types';
 
@@ -22,6 +23,10 @@ export const RECENT_ENTRIES = 400;
  * How often each category was used lately, which "Most used first" ranks by: its share of the
  * latest RECENT_ENTRIES entries, newest first as the store keeps them. Rejected captures are
  * left out: turning one down isn't using its category.
+ *
+ * An investment bought counts as a use of Investments, though it's saved with no category (it's a
+ * transfer, not spending): that tile is the way into the investment form from an expense, so it
+ * should rank with how often investments are added.
  */
 export function categoryUsage(txns: readonly Transaction[]): Map<string, number> {
   const usage = new Map<string, number>();
@@ -30,7 +35,8 @@ export function categoryUsage(txns: readonly Transaction[]): Map<string, number>
     if (seen === RECENT_ENTRIES) break;
     if (t.status === 'rejected') continue;
     seen++;
-    if (t.categoryId) usage.set(t.categoryId, (usage.get(t.categoryId) ?? 0) + 1);
+    const id = t.categoryId ?? (isInvestment(t) && !isInvestmentSale(t) ? LEGACY_INVEST_CATEGORY : null);
+    if (id) usage.set(id, (usage.get(id) ?? 0) + 1);
   }
   return usage;
 }

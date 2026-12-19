@@ -26,6 +26,12 @@ describe('categoryUsage', () => {
     expect(usage.has('fuel')).toBe(false);
   });
 
+  it('counts an investment bought as a use of Investments, a sale not at all', () => {
+    const invest = (flags: string | null) => ({ type: 'transfer', linkType: 'investment', flags, categoryId: null, status: 'confirmed', deletedAt: null }) as Transaction;
+    const usage = categoryUsage([invest(null), invest(null), invest('sale'), { ...entry(null), type: 'transfer' } as Transaction]);
+    expect([...usage]).toEqual([['cat_invest', 2]]);
+  });
+
   it("doesn't count a rejected capture, nor let it use up a place", () => {
     const usage = categoryUsage([entry('shopping', 'rejected'), ...Array.from({ length: RECENT_ENTRIES }, () => entry('food')), entry('fuel')]);
     expect(usage.has('shopping')).toBe(false);

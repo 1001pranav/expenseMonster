@@ -6,6 +6,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { applyAmountKey, groupAmount } from '@/domain/amountInput';
 import { recentRepeats, type Repeat } from '@/domain/captures';
 import { addDays, toISO, type YMD } from '@/domain/dates';
+import { LEGACY_INVEST_CATEGORY } from '@/domain/investments';
 import { formatINR } from '@/domain/money';
 import { lastPayment, predictCategory } from '@/domain/quickAdd';
 import type { Loan, PayMethod, TxnType } from '@/domain/types';
@@ -202,6 +203,11 @@ export default function QuickAdd() {
 
   const saveRepeat = (r: Repeat) => commit({ amount: r.amount, categoryId: r.categoryId, payee: r.payee, method: r.method, cardId: r.cardId, accountId: r.accountId });
 
+  const investInstead = () => {
+    router.back();
+    setTimeout(() => router.push({ pathname: '/investments/new', params: { ...(amount ? { amount: String(amount) } : {}), date } }), 10);
+  };
+
   const moreDetails = () => {
     router.back();
     setTimeout(() => router.push({ pathname: '/txn/new', params: { type, ...(amount ? { amount: String(amount) } : {}), ...(categoryId ? { categoryId } : {}), ...(toCard ? { payCard: toCard.id } : {}) } }), 10);
@@ -319,6 +325,8 @@ export default function QuickAdd() {
                       label={c.name}
                       on={c.id === categoryId}
                       onPress={() => {
+                        // Investments isn't spending: go to the investment form with what's typed so far.
+                        if (c.id === LEGACY_INVEST_CATEGORY && type === 'expense') return investInstead();
                         setPicked(c.id === categoryId ? '' : c.id);
                         setLoanId(null);
                       }}
