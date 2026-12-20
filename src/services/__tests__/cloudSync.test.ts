@@ -491,6 +491,25 @@ describe('per-record cloud sync between two phones', () => {
     expect(b.aside().length).toBe(1);
   });
 
+  it('syncs a trip and the entries in it, and sets aside a group without a name', async () => {
+    const a = makePhone('A', key, 'ask');
+    const b = makePhone('B', key, 'ask');
+    const trip = (await a.raw('groups', { name: 'Goa trip', icon: 'airplane', startDate: '2026-12-20', endDate: '2026-12-24', budget: 40_000_00, settledAt: null, note: null })) as Row;
+    a.add({ amount: 1_200_00, groupId: trip.id });
+    a.add({ amount: 300_00 });
+    expect((await a.sync()).sent).toBe(3);
+    expect(await b.sync()).toMatchObject({ received: 3, held: 0, unreadable: 0 });
+    expect(b.state().tables.groups).toEqual([expect.objectContaining({ id: trip.id, name: 'Goa trip', startDate: '2026-12-20', budget: 40_000_00 })]);
+    expect(b.rows().filter((t) => t.groupId === trip.id)).toHaveLength(1);
+    expect(b.rows().find((t) => t.amount === 300_00)?.groupId).toBeNull();
+
+    await a.raw('groups', { name: null as never, icon: 'people' });
+    await a.sync();
+    await b.sync();
+    expect(b.state().tables.groups).toHaveLength(1);
+    expect(b.aside().length).toBe(1);
+  });
+
   it('keeps other households out', async () => {
     const a = makePhone('A', key, 'ask');
     a.add({ amount: 100 });

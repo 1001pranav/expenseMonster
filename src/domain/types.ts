@@ -95,6 +95,8 @@ export interface Transaction extends BaseRow {
    * yet: the column comes with friends (phase 2), so until then it is always absent.
    */
   shares?: string | null;
+  /** The group or trip it belongs to (domain/groups.ts); null for most entries. */
+  groupId: string | null;
   linkType: LinkType;
   linkId: string | null;
   source: TxnSource;
@@ -429,6 +431,25 @@ export interface OneOff extends BaseRow {
   startTxnId: string | null;
 }
 
+/**
+ * A group of entries that belong together (docs/GROUPS_AND_SPLITS_PLAN.md): a trip, which has dates
+ * and is put on new entries while it's on, or a group without dates (flatmates, a renovation), which
+ * runs until finished. Entries point at it with `groupId`; it never changes how they count.
+ */
+export interface Group extends BaseRow {
+  name: string;
+  /** Ionicons name: 'airplane' for a trip, else what the user picked. */
+  icon: string;
+  /** Both set (a trip) or both null (a group without dates). */
+  startDate: YMD | null;
+  endDate: YMD | null;
+  /** For the household's share of its spending (paise); null = no budget. */
+  budget: Paise | null;
+  /** YMD it was finished: listed under Past, no longer offered or put on entries. */
+  settledAt: YMD | null;
+  note: string | null;
+}
+
 /** A phone in the household. Each phone publishes its own (id = its deviceId). */
 export interface Device extends BaseRow {
   name: string;
@@ -503,6 +524,7 @@ export interface TableMap {
   holdings: Holding;
   trades: Trade;
   one_offs: OneOff;
+  groups: Group;
 }
 export type TableName = keyof TableMap;
 // Control tables first: a file or page that changes the head or a rule is applied before the data it covers.
@@ -529,5 +551,7 @@ export const SYNC_TABLES: TableName[] = [
   'sms_formats',
   'sms_senders',
   'one_offs',
+  // Before transactions, which point at groups.
+  'groups',
   'transactions',
 ];

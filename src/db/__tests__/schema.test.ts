@@ -51,7 +51,33 @@ describe('schema migrations', () => {
   });
 
   it('only ever appends migrations', () => {
-    expect(MIGRATIONS).toHaveLength(19);
+    expect(MIGRATIONS).toHaveLength(20);
+  });
+
+  it('v20 creates groups and adds an entry’s group, never in the tables earlier migrations create', () => {
+    expect(MIGRATIONS[19]).toContain('CREATE TABLE IF NOT EXISTS "groups"');
+    expect(MIGRATIONS[19]).toContain('ALTER TABLE "transactions" ADD COLUMN "groupId" TEXT;');
+    expect(MIGRATIONS[19]).toContain('ON transactions(groupId)');
+    // Fresh installs run every migration: v1's transactions table must not have groupId already.
+    const v1Txns = MIGRATIONS[0].split('\n').find((l) => l.startsWith('CREATE TABLE IF NOT EXISTS "transactions"'))!;
+    expect(v1Txns).not.toContain('"groupId"');
+    expect(MIGRATIONS.slice(0, 19).some((m) => m.includes('"groups"'))).toBe(false);
+    expect(columnsOf('transactions')).toContain('groupId');
+    expect(columnsOf('groups')).toEqual(expect.arrayContaining(['name', 'icon', 'startDate', 'endDate', 'budget', 'settledAt', 'note', 'extra']));
+    // The groups table is created with extra (v4+) and every column of its own.
+    const create = MIGRATIONS[19].split('\n').find((l) => l.startsWith('CREATE TABLE IF NOT EXISTS "groups"'))!;
+    for (const c of ['name', 'icon', 'startDate', 'endDate', 'budget', 'settledAt', 'note', 'extra']) expect(create).toContain(`"${c}"`);
+  });
+
+  it('syncs groups before the entries that point at them', () => {
+    expect(SYNC_TABLES.indexOf('groups')).toBeGreaterThan(-1);
+    expect(SYNC_TABLES.indexOf('groups')).toBeLessThan(SYNC_TABLES.indexOf('transactions'));
+  });
+
+  it('gives an entry from an older phone no group, and a group its defaults', () => {
+    expect(defaultOf('transactions', 'groupId')).toBeNull();
+    expect(defaultOf('groups', 'budget')).toBeNull();
+    expect(defaultOf('groups', 'settledAt')).toBeNull();
   });
 
   it('v19 creates the one-time dues table, synced like any other', () => {

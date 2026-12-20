@@ -27,6 +27,7 @@ export const txn = (over: Partial<Transaction>): Transaction => ({
   memberId: null,
   toMemberId: null,
   splitWith: null,
+  groupId: null,
   splits: null,
   linkType: null,
   linkId: null,

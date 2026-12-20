@@ -30,6 +30,7 @@ export function blankTxn(draft: TxnDraft): NewRow<'transactions'> {
     toMemberId: null,
     splitWith: null,
     splits: null,
+    groupId: null,
     linkType: null,
     linkId: null,
     source: 'manual',
