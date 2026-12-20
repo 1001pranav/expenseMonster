@@ -1,6 +1,7 @@
 import { nextExpectedBillDate, pendingFixedBills, rechargeValidity, prepaidStatus } from '@/domain/bills';
 import { addDays, toISO, todayYMD, type YMD } from '@/domain/dates';
 import { findDuplicate, mergeDuplicate } from '@/domain/dedupe';
+import { captureGroup } from '@/domain/groups';
 import type { DueItem } from '@/domain/dues';
 import type { Paise } from '@/domain/money';
 import { advance } from '@/domain/recurrence';
@@ -143,7 +144,9 @@ function stripFlag(flags: string | null, prefix: string) {
 
 /** Create a pending capture unless it's a duplicate of something already recorded. */
 export async function addCapture(draft: TxnDraft): Promise<{ row: Transaction | null; duplicate: boolean; duplicateOf: string | null }> {
-  const base = blankTxn({ ...draft, status: 'pending' });
+  const blank = blankTxn({ ...draft, status: 'pending' });
+  // Paid during a trip: put in it, as an entry typed in then would be (shown on the capture, one tap to take out).
+  const base = draft.groupId === undefined ? { ...blank, groupId: captureGroup(blank, getState().tables.groups) } : blank;
   const dup = findDuplicate(base as Transaction, allTransactionsIncludingRejected());
   if (dup?.kind === 'exact') {
     const patch = mergeDuplicate(dup.existing, base);

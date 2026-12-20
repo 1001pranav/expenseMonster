@@ -25,6 +25,7 @@ const ENTRIES: Entry[] = [
   { label: 'Insurance', hint: 'Reminders 30, 7 and 1 day before renewal', icon: 'shield-checkmark-outline', href: '/policy/new' },
   { label: 'Regular income', hint: 'Salary, or rent you receive', icon: 'arrow-up', href: '/income/new', income: true },
   { label: 'An investment', hint: 'Buy or sell gold, shares, funds, bonds, deposits', icon: 'trending-up-outline', href: '/investments/new' },
+  { label: 'A trip or group', hint: 'Keep a holiday’s or a project’s spending together', icon: 'airplane-outline', href: '/groups/new' },
 ];
 
 /** "Set up a reminder": things you add once. Drag down, tap ✕ or the backdrop to close. */

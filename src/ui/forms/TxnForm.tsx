@@ -15,6 +15,7 @@ import { billerMeta, viewBill } from "@/domain/bills";
 import { appOf, fillFromSms, recentRepeats, suggestAmountFix, type Repeat } from "@/domain/captures";
 import { textHash } from "@/domain/ids";
 import { formatDay, isoToYMD, toISO, type YMD } from "@/domain/dates";
+import { groupOf, pickedGroup, pickerGroups, repick, startPick, type GroupPick } from "@/domain/groups";
 import { formatINR, type Paise } from "@/domain/money";
 import { LEGACY_INVEST_CATEGORY } from "@/domain/investments";
 import { memberBalances, parseIds } from "@/domain/settle";
@@ -71,6 +72,7 @@ import { ScreenshotThumb } from "../components/Screenshot";
 import { ReadTextSheet, SmsBubble, SmsSheet, useCaptureText } from "../components/CaptureSource";
 import { Tile, TileGrid, TileRow } from "../components/tiles";
 import { NewCategorySheet } from "../components/NewCategorySheet";
+import { GroupChips } from "../components/GroupChips";
 import { fonts, space, useTheme } from "../theme";
 import { deleteAttachment } from "@/services/files";
 import { readSms } from "@/services/capture";
@@ -97,6 +99,7 @@ export function TxnForm({
   initialAmount,
   initialCategoryId,
   initialPayCardId,
+  initialGroupId,
   ocrText,
 }: {
   existing?: Transaction;
@@ -106,6 +109,8 @@ export function TxnForm({
   /** Carried over from Quick Add's "Payee, note, more…". */
   initialAmount?: Paise;
   initialCategoryId?: string;
+  /** Quick Add's trip chip: undefined = automatic, '' = taken out, an id = picked (domain/groups.ts startPick). */
+  initialGroupId?: string;
   /** What OCR read, right after a scan (otherwise it is loaded from this phone while pending). */ ocrText?: string;
 }) {
   const { colors } = useTheme();
@@ -117,6 +122,7 @@ export function TxnForm({
   const txns = useTable("transactions");
   const rules = useTable("rules");
   const loans = useTable("loans");
+  const groups = useTable("groups");
   const members = useMembers();
   const selfId = useSelfId();
   const defaultScope = useStore((s) => s.settings.defaultTxnScope);
@@ -165,6 +171,14 @@ export function TxnForm({
   const [date, setDate] = useState<YMD>(
     existing ? isoToYMD(existing.occurredAt) : today,
   );
+  // The trip or group (domain/groups.ts): a new entry starts in the trip that's on, and follows
+  // the date until picked by hand. An entry being edited keeps its own; a deleted group shows as none.
+  const [groupPick, setGroupPick] = useState<GroupPick>(() =>
+    existing
+      ? { id: groupOf(existing, groups)?.id ?? null, auto: false }
+      : startPick(groups, today, initialGroupId),
+  );
+  const [groupTouched, setGroupTouched] = useState(false);
   const [payee, setPayee] = useState(existing?.payee ?? "");
   const [note, setNote] = useState(existing?.note ?? "");
   const [scope, setScope] = useState<Scope>(
@@ -419,6 +433,19 @@ export function TxnForm({
     ? openBills.find((x) => x.biller!.id === pickedBiller.id)?.v.bill
     : undefined;
 
+  // Spending and money in can be in a trip or group; transfers between accounts or family can't.
+  const groupable = (type === "expense" || type === "income") && !isFamily;
+  const groupOptions = useMemo(
+    () => pickerGroups(groups, date, existing?.groupId),
+    [groups, date, existing?.groupId],
+  );
+  // What will be saved: an automatic trip drops off a bill or EMI payment (rent paid while away).
+  const shownGroup = pickedGroup(groupPick, {
+    type,
+    method,
+    linkType: pickedBiller ? "bill" : link.id ? link.type : null,
+  });
+
   // "Add a bill" from the form: when you come back with a new biller, it's the one picked (or the bill
   // you entered for it, if you did).
   const billersBeforeAdd = useRef<Set<string> | null>(null);
@@ -482,6 +509,11 @@ export function TxnForm({
           ? await billForPayment(pickedBiller, amount, date)
           : null;
       const payBill = paidBill ?? (isFamily ? undefined : pickedOpenBill);
+      const linkType = payBill
+        ? ("bill" as const)
+        : link.id && !isFamily
+          ? link.type
+          : null;
       const draft = {
         type: isFamily && countsInBalance ? "settlement" : type,
         amount,
@@ -499,12 +531,15 @@ export function TxnForm({
           type === "expense" && splitWith.length
             ? JSON.stringify(splitWith)
             : null,
-        linkType: payBill
-          ? ("bill" as const)
-          : link.id && !isFamily
-            ? link.type
-            : null,
+        linkType,
         linkId: payBill ? payBill.id : isFamily ? null : link.id,
+        // Untouched on an entry being edited: kept as it was, even pointing at a deleted group
+        // (undoing that delete brings the entry back into it).
+        groupId: !groupable
+          ? null
+          : existing && !groupTouched
+            ? existing.groupId
+            : pickedGroup(groupPick, { type, method, linkType }),
         ...(fromSms && !existing
           ? {
               source: "sms" as const,
@@ -1511,8 +1546,21 @@ export function TxnForm({
         onChange={(d) => {
           setKeypad(false);
           setDate(d);
+          setGroupPick((p) => repick(p, groups, d));
         }}
       />
+
+      {groupable && groupOptions.length ? (
+        <GroupChips
+          groups={groupOptions}
+          value={shownGroup}
+          auto={groupPick.auto}
+          onChange={(id) => {
+            setGroupPick({ id, auto: false });
+            setGroupTouched(true);
+          }}
+        />
+      ) : null}
 
       {existing &&
       !pending &&

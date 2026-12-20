@@ -7,12 +7,14 @@ import { addMonths, formatDay, formatMonth, monthKey, shortMonth } from '@/domai
 import { loanEmisPaid } from '@/domain/dues';
 import { scheduleFor } from '@/domain/emi';
 import type { Paise } from '@/domain/money';
+import type { Transaction } from '@/domain/types';
+import { withoutGroups } from '@/domain/groups';
 import { financialHealth } from '@/domain/health';
 import { comparableChange, monthDailySpend, monthTotals, monthlySeries } from '@/domain/transactions';
 import { useCategoryMap, useConfirmed, usePayday, useTable, useToday } from '@/data/hooks';
 import { Bars, HeatCalendar, LineChart, RankedBars, type Slice } from '@/ui/components/charts';
 import { Card, IconButton, Money, Row, Txt, useMoneyText } from '@/ui/components/core';
-import { Segmented } from '@/ui/components/forms';
+import { Segmented, SwitchRow } from '@/ui/components/forms';
 import { TaxBody } from '../tax';
 import { GlassButton, HeroCard, HeroScreen, HeroTabs, ON_HERO, ON_HERO_MUTED } from '@/ui/components/Screen';
 import { fonts, space, useTheme } from '@/ui/theme';
@@ -23,7 +25,13 @@ export default function Insights() {
   const { colors } = useTheme();
   const money = useMoneyText();
   const today = useToday();
-  const txns = useConfirmed();
+  const confirmed = useConfirmed();
+  const groups = useTable('groups');
+  const hasGroups = groups.some((g) => !g.deletedAt);
+  // "Leave out trips and groups": compare months without one-offs like a holiday. Spending views
+  // only; what you kept each month always counts everything (leaving a trip out isn't saving).
+  const [skipGroups, setSkipGroups] = useState(false);
+  const txns = useMemo(() => (skipGroups && hasGroups ? withoutGroups(confirmed, groups) : confirmed), [skipGroups, hasGroups, confirmed, groups]);
   const cats = useCategoryMap();
   const budgets = useTable('budgets');
   const cards = useTable('cards');
@@ -56,20 +64,10 @@ export default function Insights() {
   const currentMonth = monthKey(today);
   const todayDay = Number(today.slice(8));
   const [allMonths, setAllMonths] = useState(false);
-  const mom = useMemo(() => {
-    const s = monthlySeries(txns, currentMonth, 12);
-    // Skip the empty months before the first entry instead of drawing blank bars.
-    const first = s.findIndex((x) => x.income || x.expense);
-    if (first < 0) return [];
-    return s
-      .map((x, i) => {
-        const prev = s[i - 1];
-        // The month in progress is compared with the same days of the month before.
-        const prevSpend = !prev ? 0 : x.month === currentMonth ? monthTotals(txns, prev.month, todayDay).expense : prev.expense;
-        return { ...x, change: comparableChange(x.expense, prevSpend) };
-      })
-      .slice(first);
-  }, [txns, currentMonth, todayDay]);
+  const mom = useMemo(() => monthOnMonth(txns, currentMonth, todayDay), [txns, currentMonth, todayDay]);
+  /** Everything, trips included: what came in and what was kept. */
+  const kept = useMemo(() => (txns === confirmed ? mom : monthOnMonth(confirmed, currentMonth, todayDay)), [txns, confirmed, mom, currentMonth, todayDay]);
+  const keptBy = new Map(kept.map((k) => [k.month, k]));
   const momRows = [...mom].reverse();
   // A month in progress is compared with the same days of the previous month.
   const inProgress = month === currentMonth;
@@ -109,7 +107,7 @@ export default function Insights() {
     return { points, labels };
   }, [loans, allTxns, today]);
 
-  const savings = mom.map((s) => s.net);
+  const savings = kept.map((s) => s.net);
   const opts = { compact: true } as const;
   // One plain sentence per chart: on a glance people read the sentence, not the chart.
   const momLine = (() => {
@@ -120,7 +118,7 @@ export default function Insights() {
     return `${head}, ${changeText(cur.change)} ${cur.month === currentMonth ? `the same days of ${prev}` : prev}.`;
   })();
   const savingsLine = (() => {
-    const full = mom.filter((s) => s.month !== currentMonth && s.income);
+    const full = kept.filter((s) => s.month !== currentMonth && s.income);
     const last = full[full.length - 1];
     if (!last) return 'Add your income to see what you keep each month.';
     return last.net >= 0 ? `You kept ${money(last.net, opts)} in ${formatMonth(last.month)}.` : `You spent ${money(-last.net, opts)} more than came in during ${formatMonth(last.month)}.`;
@@ -197,6 +195,15 @@ export default function Insights() {
       />
       {view === 'tax' ? <TaxBody /> : (
         <>
+          {hasGroups ? (
+            <SwitchRow
+              icon="airplane-outline"
+              label="Leave out trips and groups"
+              description="Compare months without one-offs like a holiday. What you kept still counts everything."
+              value={skipGroups}
+              onChange={setSkipGroups}
+            />
+          ) : null}
 
           {mom.length ? (
             <Panel title="Am I spending more than before?">
@@ -252,7 +259,10 @@ export default function Insights() {
                             {r.month === currentMonth ? ' · so far' : ''}
                           </Txt>
                           <Txt variant="small" tone="muted" numberOfLines={1}>
-                            {r.income ? `In ${money(r.income, { compact: true })} · ${r.net < 0 ? 'Overspent' : 'Saved'} ${money(Math.abs(r.net), { compact: true })}` : 'No income recorded'}
+                            {(() => {
+                              const k = keptBy.get(r.month) ?? r;
+                              return k.income ? `In ${money(k.income, { compact: true })} · ${k.net < 0 ? 'Overspent' : 'Saved'} ${money(Math.abs(k.net), { compact: true })}` : 'No income recorded';
+                            })()}
                           </Txt>
                         </View>
                         <View style={{ alignItems: 'flex-end', gap: 2 }}>
@@ -310,7 +320,7 @@ export default function Insights() {
               <Txt variant="small" tone="muted">
                 {savingsLine}
               </Txt>
-              <LineChart points={savings} labels={mom.map((s) => formatMonth(s.month))} color={colors.good} />
+              <LineChart points={savings} labels={kept.map((s) => formatMonth(s.month))} color={colors.good} />
             </View>
           </Panel>
 
@@ -383,4 +393,19 @@ function Panel({ title, action, onAction, children }: { title: string; action?: 
       {children}
     </Card>
   );
+}
+
+/** The last 12 months to the current one, each with its change on the month before (the month in progress against the same days). */
+function monthOnMonth(list: Transaction[], currentMonth: string, todayDay: number) {
+  const s = monthlySeries(list, currentMonth, 12);
+  // Skip the empty months before the first entry instead of drawing blank bars.
+  const first = s.findIndex((x) => x.income || x.expense);
+  if (first < 0) return [];
+  return s
+    .map((x, i) => {
+      const prev = s[i - 1];
+      const prevSpend = !prev ? 0 : x.month === currentMonth ? monthTotals(list, prev.month, todayDay).expense : prev.expense;
+      return { ...x, change: comparableChange(x.expense, prevSpend) };
+    })
+    .slice(first);
 }

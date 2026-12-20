@@ -31,6 +31,8 @@ export default function Hub() {
   const txns = useTable('transactions');
   const accounts = useTable('accounts');
   const incomes = useTable('incomes');
+  const groups = useTable('groups');
+  const openGroups = groups.filter((g) => !g.deletedAt && !g.settledAt).length;
   const identity = useStore((s) => s.identity);
   const settings = useStore((s) => s.settings);
   const balances = useMemo(() => memberBalances(txns), [txns]);
@@ -152,6 +154,7 @@ export default function Hub() {
       <Section title="Money">
         <List>
           <ListRow icon="pie-chart-outline" title="Budgets" chevron onPress={() => router.push({ pathname: '/dues', params: { view: 'budgets' } })} />
+          <ListRow icon="airplane-outline" title="Groups & travel" subtitle={openGroups ? `${openGroups} open` : 'Keep a trip’s or a project’s spending together'} chevron onPress={() => router.push('/groups')} />
           <ListRow icon="calendar-outline" title="Budget period" subtitle={paydayText(settings.budgetPeriod, settings.payday)} chevron onPress={() => setPaydaySheet(true)} />
           <ListRow icon="pricetags-outline" title="Categories and rules" subtitle="Hide, merge, reorder; file payees automatically" chevron onPress={() => router.push('/categories')} />
           <ListRow icon="business-outline" title="Accounts and wallets" subtitle={accounts.length ? `${accounts.length} added` : 'Optional: helps match bank SMS'} chevron onPress={() => router.push('/accounts')} />

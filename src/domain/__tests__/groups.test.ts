@@ -1,6 +1,9 @@
 /** Groups & travel (domain/groups.ts): when a trip is on, what it cost, and how groups are listed. */
 import {
   activeTrip,
+  autoPick,
+  canJoinTrip,
+  captureGroup,
   entriesToAdd,
   groupLists,
   groupOf,
@@ -10,9 +13,13 @@ import {
   groupSummary,
   isOpen,
   isTrip,
+  pickedGroup,
   pickerGroups,
+  repick,
+  startPick,
   tripDates,
   tripDays,
+  tripProgress,
   withoutGroups,
   type GroupDraft,
 } from '../groups';
@@ -343,5 +350,97 @@ describe('withoutGroups', () => {
     const groups = [group({ id: 'live' }), group({ id: 'gone', deletedAt: 'x' })];
     const kept = withoutGroups([{ groupId: null }, { groupId: 'live' }, { groupId: 'gone' }, { groupId: 'unknown' }], groups);
     expect(kept).toEqual([{ groupId: null }, { groupId: 'gone' }, { groupId: 'unknown' }]);
+  });
+});
+
+describe('canJoinTrip: what goes in a trip by itself', () => {
+  it.each([
+    ['spending', { type: 'expense', method: 'upi', linkType: null }, true],
+    ['spending on a card', { type: 'expense', method: 'card', linkType: null }, true],
+    ['a card refund', { type: 'income', method: 'card', linkType: null }, true],
+    ['money in to the bank (salary, a cashback)', { type: 'income', method: 'bank', linkType: null }, false],
+    ['a transfer', { type: 'transfer', method: 'bank', linkType: null }, false],
+    ['a settlement between family', { type: 'settlement', method: 'upi', linkType: null }, false],
+    ['a bill paid', { type: 'expense', method: 'upi', linkType: 'bill' }, false],
+    ['a loan EMI', { type: 'expense', method: 'bank', linkType: 'loan' }, false],
+    ['an investment', { type: 'transfer', method: 'upi', linkType: 'investment' }, false],
+  ] as const)('%s → %s', (_, t, expected) => {
+    expect(canJoinTrip(t)).toBe(expected);
+  });
+});
+
+describe('the group chip on an entry', () => {
+  const goa = group({ id: 'goa' });
+  const groups = [goa, flat({ id: 'flat' })];
+
+  it('starts on the trip that is on, automatically', () => {
+    expect(autoPick(groups, '2026-12-22')).toEqual({ id: 'goa', auto: true });
+    expect(autoPick(groups, '2026-12-25')).toEqual({ id: null, auto: true });
+    expect(autoPick([], '2026-12-22')).toEqual({ id: null, auto: true });
+  });
+
+  it('an automatic pick follows the date: out of the trip and back in', () => {
+    const out = repick(autoPick(groups, '2026-12-22'), groups, '2026-12-25');
+    expect(out).toEqual({ id: null, auto: true });
+    expect(repick(out, groups, '2026-12-21')).toEqual({ id: 'goa', auto: true });
+  });
+
+  it('a pick by hand stays whatever the date: a flight booked weeks ahead is still the trip', () => {
+    expect(repick({ id: 'goa', auto: false }, groups, '2026-11-02')).toEqual({ id: 'goa', auto: false });
+    expect(repick({ id: 'flat', auto: false }, groups, '2026-12-22')).toEqual({ id: 'flat', auto: false });
+  });
+
+  it('taken out by hand stays out, even on a trip day', () => {
+    expect(repick({ id: null, auto: false }, groups, '2026-12-22')).toEqual({ id: null, auto: false });
+  });
+
+  it('carried from Quick Add: automatic, taken out, or picked', () => {
+    expect(startPick(groups, '2026-12-22')).toEqual({ id: 'goa', auto: true });
+    expect(startPick(groups, '2026-12-22', '')).toEqual({ id: null, auto: false });
+    expect(startPick(groups, '2026-12-25', 'goa')).toEqual({ id: 'goa', auto: false });
+  });
+
+  it('a carried group that has since been deleted, or never existed, is dropped', () => {
+    expect(startPick([group({ id: 'goa', deletedAt: 'x' })], '2026-12-22', 'goa')).toEqual({ id: null, auto: false });
+    expect(startPick(groups, '2026-12-22', 'nope')).toEqual({ id: null, auto: false });
+  });
+
+  it('saves an automatic trip only on what can join one; a pick by hand on anything', () => {
+    const auto = { id: 'goa', auto: true };
+    expect(pickedGroup(auto, { type: 'expense', method: 'upi', linkType: null })).toBe('goa');
+    expect(pickedGroup(auto, { type: 'expense', method: 'upi', linkType: 'bill' })).toBeNull();
+    expect(pickedGroup(auto, { type: 'income', method: 'bank', linkType: null })).toBeNull();
+    expect(pickedGroup({ id: 'goa', auto: false }, { type: 'income', method: 'bank', linkType: null })).toBe('goa');
+    expect(pickedGroup({ id: null, auto: false }, { type: 'expense', method: 'upi', linkType: null })).toBeNull();
+  });
+});
+
+describe('captureGroup: a capture during a trip goes in it', () => {
+  const groups = [group({ id: 'goa' })];
+  it('by the date the payment was made, not when it was read', () => {
+    expect(captureGroup(txn({ occurredAt: at('2026-12-22') }), groups)).toBe('goa');
+    expect(captureGroup(txn({ occurredAt: at('2026-12-19') }), groups)).toBeNull();
+    // Local days: the last night of the trip is in it, the early hours after it are not.
+    expect(captureGroup(txn({ occurredAt: new Date(2026, 11, 24, 23, 30).toISOString() }), groups)).toBe('goa');
+    expect(captureGroup(txn({ occurredAt: new Date(2026, 11, 25, 0, 30).toISOString() }), groups)).toBeNull();
+  });
+
+  it('never a bill, a loan payment, money in to the bank or a finished trip', () => {
+    expect(captureGroup(txn({ occurredAt: at('2026-12-22'), linkType: 'bill', linkId: 'b' }), groups)).toBeNull();
+    expect(captureGroup(txn({ occurredAt: at('2026-12-22'), type: 'income', method: 'bank' }), groups)).toBeNull();
+    expect(captureGroup(txn({ occurredAt: at('2026-12-22'), type: 'income', method: 'card' }), groups)).toBe('goa');
+    expect(captureGroup(txn({ occurredAt: at('2026-12-22') }), [group({ id: 'goa', settledAt: '2026-12-21' })])).toBeNull();
+  });
+});
+
+describe('tripProgress', () => {
+  it('counts the day while the trip is on, both ends included', () => {
+    const g = group();
+    expect(tripProgress(g, '2026-12-20')).toBe('day 1 of 5');
+    expect(tripProgress(g, '2026-12-24')).toBe('day 5 of 5');
+    expect(tripProgress(g, '2026-12-19')).toBeNull();
+    expect(tripProgress(g, '2026-12-25')).toBeNull();
+    expect(tripProgress(flat(), '2026-12-22')).toBeNull();
+    expect(tripProgress(group({ startDate: '2026-12-22', endDate: '2026-12-22' }), '2026-12-22')).toBe('day 1 of 1');
   });
 });

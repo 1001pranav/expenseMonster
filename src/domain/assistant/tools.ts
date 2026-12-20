@@ -4,12 +4,13 @@ import { buildCardLedger } from '../creditCard';
 import { addMonths, isoToYMD, monthKey, type YMD } from '../dates';
 import { computeDues, loanEmisPaid, type DuesInput } from '../dues';
 import { loanProgress, scheduleFor } from '../emi';
+import { groupLists, groupState, groupSummary, isTrip, tripDates, tripDays } from '../groups';
 import { financialHealth } from '../health';
 import { formatINR, type Paise } from '../money';
 import type { HoldingSummary } from '../investments';
 import { planningTools } from './planningTools';
 import { comparableChange, costOf, isLive, monthTotals } from '../transactions';
-import type { Budget, Category, Goal, Member } from '../types';
+import type { Budget, Category, Goal, Group, Member } from '../types';
 
 /**
  * Read-only tools the on-device assistant may call. Every figure is computed here by the same
@@ -29,6 +30,8 @@ export interface FinanceSnapshot extends DuesInput {
   goals?: Goal[];
   summaries?: HoldingSummary[];
   members?: Pick<Member, 'id' | 'name'>[];
+  /** Groups & travel. Without them the groups tool says there are none. */
+  groups?: Group[];
 }
 
 export interface FinanceTool {
@@ -51,6 +54,10 @@ function intArg(value: unknown, fallback: number, min: number, max: number): num
   const n = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : fallback;
   return Math.min(max, Math.max(min, n));
 }
+
+/** Words in "how much did the Goa trip cost?" that say nothing about which group. */
+const GROUP_FILLER = new Set(['trip', 'trips', 'tour', 'holiday', 'vacation', 'group', 'groups', 'the', 'our', 'my', 'to', 'in', 'of', 'for', 'and', 'with']);
+const GROUP_STATE: Record<ReturnType<typeof groupState>, string> = { upcoming: 'not started yet', on: 'on now', over: 'dates over, not finished', open: 'ongoing (no dates)', finished: 'finished' };
 
 const MONTH_PARAM = { type: 'string', description: 'Month as YYYY-MM. Omit for the current month.' };
 
@@ -250,6 +257,43 @@ export function financeTools(snap: FinanceSnapshot, today: YMD): Record<string, 
           why: m.reason,
         })),
       }),
+    },
+
+    groups: {
+      description: 'Trips and groups (Groups & travel): what each cost, its budget, dates and biggest categories. Use for "how much did the Goa trip cost?".',
+      parameters: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Part of the trip or group name, e.g. "goa". Omit to list them all.' },
+        },
+      },
+      run: (args) => {
+        const lists = groupLists(snap.groups ?? [], today);
+        const all = [...lists.current, ...lists.upcoming, ...lists.past];
+        const words = (typeof args.name === 'string' ? args.name.toLowerCase().split(/[^\p{L}\p{N}]+/u) : []).filter((w) => w.length > 1 && !GROUP_FILLER.has(w));
+        const found = words.length ? all.filter((g) => words.some((w) => g.name.toLowerCase().includes(w))) : all;
+        return {
+          group_count: found.length,
+          ...(words.length && !found.length && all.length ? { note: `No group matches; there are ${all.length}: ${all.slice(0, 10).map((g) => clip(g.name)).join(', ')}` } : {}),
+          groups: found.slice(0, 10).map((g) => {
+            const s = groupSummary(g, snap.transactions);
+            return {
+              name: clip(g.name),
+              kind: isTrip(g) ? 'trip' : 'group',
+              ...(isTrip(g) ? { dates: tripDates(g, today), days: tripDays(g) } : {}),
+              status: GROUP_STATE[groupState(g, today)],
+              spent: money(s.spent),
+              ...(s.budget ? { budget: money(s.budget.limit), budget_used: pct(s.budget.ratio), left: money(Math.max(0, s.budget.limit - s.spent)) } : {}),
+              ...(s.perDay !== null ? { per_day: money(s.perDay) } : {}),
+              ...(s.before ? { booked_before_trip: money(s.before) } : {}),
+              ...(s.moneyIn ? { money_in_not_netted: money(s.moneyIn) } : {}),
+              biggest_categories: s.byCategory.slice(0, 3).map((c) => ({ category: nameOf(c.categoryId), spent: money(c.amount) })),
+              entry_count: s.entries.length,
+              ...(s.waiting ? { waiting_in_review: s.waiting } : {}),
+            };
+          }),
+        };
+      },
     },
 
     ...planningTools(snap, today),

@@ -55,6 +55,48 @@ export function activeTrip(groups: readonly Group[], date: YMD): Group | null {
   return best;
 }
 
+/**
+ * What can be put in a trip by itself (while it's on, or when the trip is added afterwards):
+ * spending and card refunds. Never bill, loan, card or investment payments: rent paid while away
+ * isn't part of the trip. By hand, anything can be put in a group.
+ */
+export function canJoinTrip(t: Pick<Transaction, 'type' | 'method' | 'linkType'>): boolean {
+  if (t.linkType) return false;
+  return t.type === 'expense' || (t.type === 'income' && t.method === 'card');
+}
+
+/**
+ * The group chip on an entry. `auto`: put there because the entry is dated during a trip, so it
+ * follows the date. Picked, or taken out, by hand (`auto` false): it stays, whatever the date; a
+ * flight booked weeks ahead still belongs to the trip.
+ */
+export interface GroupPick {
+  id: string | null;
+  auto: boolean;
+}
+
+export const autoPick = (groups: readonly Group[], date: YMD): GroupPick => ({ id: activeTrip(groups, date)?.id ?? null, auto: true });
+
+/** After the entry's date changes. */
+export const repick = (pick: GroupPick, groups: readonly Group[], date: YMD): GroupPick => (pick.auto ? autoPick(groups, date) : pick);
+
+/**
+ * Where a new entry's chip starts. `carried` comes from Quick Add's "more details": undefined = it
+ * was automatic there (so it still follows the date), '' = taken out by hand, an id = picked.
+ */
+export function startPick(groups: readonly Group[], date: YMD, carried?: string): GroupPick {
+  if (carried === undefined) return autoPick(groups, date);
+  return { id: carried ? (groupOf({ groupId: carried }, groups)?.id ?? null) : null, auto: false };
+}
+
+/** The group a pick puts on the entry being saved: an automatic one only for what can join a trip. */
+export const pickedGroup = (pick: GroupPick, t: Pick<Transaction, 'type' | 'method' | 'linkType'>): string | null => (pick.auto && !canJoinTrip(t) ? null : pick.id);
+
+/** A capture (SMS, screenshot) dated during an open trip goes in it, the same as one typed in. */
+export function captureGroup(t: Pick<Transaction, 'type' | 'method' | 'linkType' | 'occurredAt'>, groups: readonly Group[]): string | null {
+  return canJoinTrip(t) ? (activeTrip(groups, isoToYMD(t.occurredAt))?.id ?? null) : null;
+}
+
 /** The live group an entry belongs to, or null (none, or its group was deleted). */
 export function groupOf(t: Pick<Transaction, 'groupId'>, groups: readonly Group[]): Group | null {
   if (!t.groupId) return null;
@@ -111,14 +153,18 @@ export function tripDates(g: Pick<Group, 'startDate' | 'endDate'>, today?: YMD):
   return `${formatDay(g.startDate)} – ${formatDay(g.endDate, { year })}`;
 }
 
+/** "day 3 of 5" while a trip is on (finished or not), else null. */
+export function tripProgress(g: Pick<Group, 'startDate' | 'endDate'>, today: YMD): string | null {
+  if (!g.startDate || !g.endDate || today < g.startDate || today > g.endDate) return null;
+  return `day ${diffDays(today, g.startDate) + 1} of ${tripDays(g)}`;
+}
+
 /** The line under a group's name: when it is, and where it stands. */
 export function groupSubtitle(g: Group, today: YMD): string {
   const dates = tripDates(g, today);
   switch (groupState(g, today)) {
-    case 'on': {
-      const day = diffDays(today, g.startDate!) + 1;
-      return `${dates} · day ${day} of ${tripDays(g)}`;
-    }
+    case 'on':
+      return `${dates} · ${tripProgress(g, today)}`;
     case 'upcoming':
       return `${dates} · starts ${relativeDay(g.startDate!, today).toLowerCase()}`;
     case 'over':
@@ -240,9 +286,7 @@ export function entriesToAdd(g: Group, txns: readonly Transaction[], groups: rea
   if (!isTrip(g)) return [];
   const live = new Set(groups.filter((x) => !x.deletedAt).map((x) => x.id));
   return txns.filter((t) => {
-    if (!isLive(t) || (t.groupId && live.has(t.groupId))) return false;
-    if (!(t.type === 'expense' || (t.type === 'income' && t.method === 'card'))) return false;
-    if (t.linkType) return false;
+    if (!isLive(t) || (t.groupId && live.has(t.groupId)) || !canJoinTrip(t)) return false;
     const d = isoToYMD(t.occurredAt);
     return d >= g.startDate! && d <= g.endDate!;
   });

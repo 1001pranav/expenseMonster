@@ -6,6 +6,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { applyAmountKey, groupAmount } from '@/domain/amountInput';
 import { recentRepeats, type Repeat } from '@/domain/captures';
 import { addDays, toISO, type YMD } from '@/domain/dates';
+import { activeTrip, autoPick, pickedGroup, repick, type GroupPick } from '@/domain/groups';
 import { LEGACY_INVEST_CATEGORY } from '@/domain/investments';
 import { formatINR } from '@/domain/money';
 import { lastPayment, predictCategory } from '@/domain/quickAdd';
@@ -57,6 +58,7 @@ export default function QuickAdd() {
   const cards = useTable('cards');
   const accounts = useTable('accounts');
   const members = useMembers();
+  const groups = useTable('groups');
   const liveCards = cards.filter((c) => !c.deletedAt);
 
   const [type, setType] = useState<Mode>('expense');
@@ -65,6 +67,12 @@ export default function QuickAdd() {
   const kind = type === 'income' ? 'income' : 'expense';
   const [raw, setRaw] = useState('');
   const [date, setDate] = useState<YMD>(today);
+  // Logged during a trip: in it (one tap to take out), as in the full form (domain/groups.ts).
+  const [groupPick, setGroupPick] = useState<GroupPick>(() => autoPick(groups, today));
+  const pickDate = (d: YMD) => {
+    setDate(d);
+    setGroupPick((p) => repick(p, groups, d));
+  };
   const [saving, setSaving] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [newCat, setNewCat] = useState(0);
@@ -154,6 +162,8 @@ export default function QuickAdd() {
       const method = draft.method ?? pay.method;
       const cardId = method === 'card' ? (draft.cardId ?? pay.cardId ?? null) : null;
       const occurredAt = toISO(date, date === today ? new Date().getHours() * 60 + new Date().getMinutes() : null);
+      // An EMI isn't trip spending, even logged while away; a trip put on by hand stays.
+      const groupId = moving ? null : pickedGroup(groupPick, { type, method, linkType: draft.loan ? 'loan' : null });
       const row = moving
         ? // A card bill paid moves money from the bank to the card: a transfer, never spending.
           await saveTransaction({
@@ -179,11 +189,13 @@ export default function QuickAdd() {
             method: method === 'card' && !cardId ? 'upi' : method,
             cardId,
             accountId: method === 'card' ? null : (draft.accountId ?? pay.accountId ?? null),
+            groupId,
           });
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       const name = moving ? (toCard ? `${toCard.name} bill paid` : 'Moved') : draft.loan ? `${draft.loan.name} EMI` : categories.find((c) => c.id === draft.categoryId)?.name;
       close();
-      toast([formatINR(draft.amount, { decimals: 'auto' }), name ?? draft.payee].filter(Boolean).join(' · ') + ' logged', {
+      const inGroup = groupId ? groups.find((g) => g.id === groupId)?.name : null;
+      toast([formatINR(draft.amount, { decimals: 'auto' }), name ?? draft.payee].filter(Boolean).join(' · ') + (inGroup ? ` logged in ${inGroup}` : ' logged'), {
         actionLabel: 'Undo',
         onAction: () => {
           deleteTransaction(row.id).catch(() => {});
@@ -210,7 +222,7 @@ export default function QuickAdd() {
 
   const moreDetails = () => {
     router.back();
-    setTimeout(() => router.push({ pathname: '/txn/new', params: { type, ...(amount ? { amount: String(amount) } : {}), ...(categoryId ? { categoryId } : {}), ...(toCard ? { payCard: toCard.id } : {}) } }), 10);
+    setTimeout(() => router.push({ pathname: '/txn/new', params: { type, ...(amount ? { amount: String(amount) } : {}), ...(categoryId ? { categoryId } : {}), ...(toCard ? { payCard: toCard.id } : {}), ...(groupPick.auto ? {} : { group: groupPick.id ?? 'none' }) } }), 10);
   };
 
   const income = type === 'income';
@@ -237,6 +249,9 @@ export default function QuickAdd() {
         : first && !raw
           ? 'Log the last thing you paid for'
           : 'Pick a category, or save without one';
+  // The chip shows the trip picked, else the one on for the date; nothing when there's no trip.
+  const trip = (groupPick.id ? groups.find((g) => g.id === groupPick.id && !g.deletedAt) : null) ?? activeTrip(groups, date);
+  const inTrip = Boolean(trip) && pickedGroup(groupPick, { type, method: pay.method, linkType: loan ? 'loan' : null }) === trip?.id;
   const { track, chip: glassChip, key: glassKey, keyBorder, hairline, pillOn } = useGlass();
 
   return (
@@ -350,6 +365,25 @@ export default function QuickAdd() {
               )}
             </ScrollView>
 
+            {trip && !moving ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(1), marginTop: -space(0.5) }}>
+                <Pressable
+                  onPress={() => setGroupPick({ id: inTrip ? null : trip.id, auto: false })}
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: inTrip }}
+                  accessibilityLabel={inTrip ? `In ${trip.name}. Tap to take it out` : `Not in ${trip.name}. Tap to put it in`}
+                  hitSlop={{ top: 4, bottom: 4 }}
+                  style={({ pressed }) => ({ flexShrink: 1, height: 36, paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderStyle: inTrip ? 'solid' : 'dashed', borderColor: inTrip ? colors.primary : colors.borderStrong, backgroundColor: inTrip ? colors.primarySoft : 'transparent', flexDirection: 'row', alignItems: 'center', gap: 6, opacity: pressed ? 0.75 : 1 })}
+                >
+                  <Ionicons name={trip.icon as IconName} size={14} color={inTrip ? colors.primary : colors.textMuted} />
+                  <Txt numberOfLines={1} style={{ flexShrink: 1, fontSize: 14, fontWeight: fonts.medium, color: inTrip ? colors.text : colors.textMuted }}>
+                    {inTrip ? trip.name : `Not in ${trip.name}`}
+                  </Txt>
+                  <Ionicons name={inTrip ? 'close' : 'add'} size={14} color={colors.textMuted} />
+                </Pressable>
+              </View>
+            ) : null}
+
             {emiCat ? (
               <ScrollView
                 horizontal
@@ -387,7 +421,7 @@ export default function QuickAdd() {
                 ].map((o) => {
                   const on = date === o.d;
                   return (
-                    <Pressable key={o.label} onPress={() => setDate(o.d)} accessibilityRole="tab" accessibilityState={{ selected: on }} style={[{ height: 44, paddingHorizontal: 14, borderRadius: 22, justifyContent: 'center' }, on ? pillOn : null]}>
+                    <Pressable key={o.label} onPress={() => pickDate(o.d)} accessibilityRole="tab" accessibilityState={{ selected: on }} style={[{ height: 44, paddingHorizontal: 14, borderRadius: 22, justifyContent: 'center' }, on ? pillOn : null]}>
                       <Txt style={{ fontSize: 13, fontWeight: fonts.semibold, color: on ? colors.text : colors.textMuted }}>{o.label}</Txt>
                     </Pressable>
                   );

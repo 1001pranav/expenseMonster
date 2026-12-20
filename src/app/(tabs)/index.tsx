@@ -5,6 +5,7 @@ import { budgetLimit, committedDues, cycleUsage, safeToSpend } from '@/domain/bu
 import { cycleLabel } from '@/domain/cycle';
 import { splitCaptures } from '@/domain/captures';
 import { addDays, diffDays, parts, type YMD } from '@/domain/dates';
+import { activeTrip, groupSummary, tripProgress } from '@/domain/groups';
 import { comparableChange, dayTotals, rangeTotals } from '@/domain/transactions';
 import type { Transaction } from '@/domain/types';
 import { saveSettings } from '@/db/repo';
@@ -35,6 +36,7 @@ export default function Home() {
   const loans = useTable('loans');
   const billers = useTable('billers');
   const policies = useTable('policies');
+  const groups = useTable('groups');
   const members = useMembers();
   const selfId = useSelfId();
   const pending = usePending();
@@ -59,6 +61,9 @@ export default function Home() {
   const budgetTotal = useMemo(() => budgetLimit(cycleUsage(budgets, confirmed, cycle)), [budgets, confirmed, cycle]);
   const recent = useMemo(() => all.filter((t) => t.status !== 'rejected').slice(0, 3), [all]);
   const week = useMemo(() => weekSoFar(confirmed, today), [confirmed, today]);
+  // A trip on today: new entries go in it, so say so where they're made from.
+  const trip = useMemo(() => activeTrip(groups, today), [groups, today]);
+  const tripSpent = useMemo(() => (trip ? groupSummary(trip, all).spent : 0), [trip, all]);
   const reviewCount = pending.transactions.length + pending.bills.length;
   const fromSms = useMemo(() => pending.transactions.filter((t) => t.source === 'sms'), [pending.transactions]);
   const smsReady = useMemo(() => splitCaptures(fromSms).ready.length, [fromSms]);
@@ -183,6 +188,15 @@ export default function Home() {
         </Card>
       )}
 
+      {trip ? (
+        <Banner
+          icon={trip.icon as IconName}
+          title={`${trip.name} · ${tripProgress(trip, today)}`}
+          subtitle={`${money(tripSpent, { decimals: 'never' })} spent · what you log now goes in it`}
+          action="Open"
+          onPress={() => router.push(`/groups/${trip.id}`)}
+        />
+      ) : null}
       {reviewCount ? (
         <Banner
           icon={fromSms.length === reviewCount ? 'chatbubble-ellipses-outline' : 'scan-outline'}

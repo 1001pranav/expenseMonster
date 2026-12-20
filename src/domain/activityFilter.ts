@@ -18,6 +18,8 @@ export interface ActivityFilter {
   /** Picked categories; a parent includes its sub-categories. Empty = any. */
   categoryIds: string[];
   cardId?: string | null;
+  /** One trip or group: the entries in it, whatever their dates (bookings come before a trip). */
+  groupId?: string | null;
   query?: string;
 }
 
@@ -60,6 +62,7 @@ export function filterActivity(transactions: Transaction[], f: ActivityFilter, c
     if (f.kind === 'pending' && t.status !== 'pending') return false;
     if (f.kind === 'shared' && t.scope !== 'household') return false;
     if (f.cardId && t.cardId !== f.cardId) return false;
+    if (f.groupId && t.groupId !== f.groupId) return false;
     // A split entry counts when any of its parts is in a picked category.
     if (picked && !(picked.has(t.categoryId ?? '') || parseSplits(t.splits).some((s) => picked.has(s.categoryId)))) return false;
     if (q) {

@@ -47,3 +47,34 @@ describe('Spending filters', () => {
     expect(run({ period: { kind: 'month', month: '2026-10' }, flow: 'expense' })).toEqual(['cab', 'lunch', 'veg']);
   });
 });
+
+describe('filtering by a trip or group', () => {
+  const trip = [
+    txn({ id: 'flight', groupId: 'goa', occurredAt: at('2026-09-02') }),
+    txn({ id: 'dinner', groupId: 'goa', occurredAt: at('2026-10-21'), categoryId: 'food' }),
+    txn({ id: 'refund', groupId: 'goa', type: 'income', method: 'card', occurredAt: at('2026-10-22') }),
+    txn({ id: 'rent', groupId: 'flat', occurredAt: at('2026-10-21') }),
+    txn({ id: 'none', occurredAt: at('2026-10-21') }),
+    txn({ id: 'dropped', groupId: 'goa', status: 'rejected', occurredAt: at('2026-10-21') }),
+  ];
+  const by = (f: Partial<ActivityFilter>) =>
+    filterActivity(trip, { period: { kind: 'all' }, flow: 'all', kind: 'all', categoryIds: [], ...f }, categories, T)
+      .map((t) => t.id)
+      .sort();
+
+  it('shows only its entries, bookings from another month included', () => {
+    expect(by({ groupId: 'goa' })).toEqual(['dinner', 'flight', 'refund']);
+    expect(by({ groupId: 'flat' })).toEqual(['rent']);
+  });
+
+  it('combines with the other filters', () => {
+    expect(by({ groupId: 'goa', flow: 'expense' })).toEqual(['dinner', 'flight']);
+    expect(by({ groupId: 'goa', categoryIds: ['food'] })).toEqual(['dinner']);
+    expect(by({ groupId: 'goa', period: { kind: 'month', month: '2026-10' } })).toEqual(['dinner', 'refund']);
+  });
+
+  it('no group picked (or null) filters nothing', () => {
+    expect(by({})).toEqual(['dinner', 'flight', 'none', 'refund', 'rent']);
+    expect(by({ groupId: null })).toEqual(['dinner', 'flight', 'none', 'refund', 'rent']);
+  });
+});

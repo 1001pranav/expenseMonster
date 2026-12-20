@@ -5,10 +5,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { filterActivity, type Flow, type Kind, type Period } from '@/domain/activityFilter';
 import { pickedRange, type DatePick } from '@/domain/datePick';
 import { addDays, addMonths, diffDays, formatDay, formatMonth, monthKey, type YMD } from '@/domain/dates';
+import { groupLists } from '@/domain/groups';
 import { groupByDay } from '@/domain/transactions';
 import { deleteTransaction, restoreTransaction } from '@/data/actions';
 import { useCategoryMap, useTable, useToday } from '@/data/hooks';
-import { Button, Chip, EmptyState, Row, Txt, useMoneyText } from '@/ui/components/core';
+import { Button, Chip, EmptyState, Row, Txt, useMoneyText, type IconName } from '@/ui/components/core';
 import { Sheet, toast } from '@/ui/components/feedback';
 import { Segmented, TextField } from '@/ui/components/forms';
 import { RangeCalendar } from '@/ui/components/RangeCalendar';
@@ -59,6 +60,8 @@ export default function Activity() {
   const cats = useCategoryMap();
   const allCategories = useTable('categories');
   const cards = useTable('cards');
+  const groups = useTable('groups');
+  const [groupId, setGroupId] = useState<string | null>(null);
   const [periodKind, setPeriodKind] = useState<PeriodKind>(params.card ? 'all' : 'month');
   const [flow, setFlow] = useState<Flow>('all');
   const [kind, setKind] = useState<Kind>('all');
@@ -93,9 +96,15 @@ export default function Activity() {
   );
   const cardFilter = params.card ? cards.find((c) => c.id === params.card) : undefined;
   const filtered = useMemo(
-    () => filterActivity(txns, { period: toPeriod(periodKind, shownMonth, from, to), flow, kind, categoryIds, cardId: params.card, query }, allCategories, today),
-    [txns, periodKind, shownMonth, from, to, flow, kind, categoryIds, params.card, query, allCategories, today],
+    () => filterActivity(txns, { period: toPeriod(periodKind, shownMonth, from, to), flow, kind, categoryIds, cardId: params.card, groupId, query }, allCategories, today),
+    [txns, periodKind, shownMonth, from, to, flow, kind, categoryIds, params.card, groupId, query, allCategories, today],
   );
+  // Trips and groups to filter by: on now first, then coming up, then finished.
+  const groupChoices = useMemo(() => {
+    const l = groupLists(groups, today);
+    return [...l.current, ...l.upcoming, ...l.past];
+  }, [groups, today]);
+  const pickedGroup = groupChoices.find((g) => g.id === groupId);
   // Categories offered in the filter: the kind being shown, top-level first with their sub-categories after.
   const pickable = useMemo(() => {
     const kinds = flow === 'all' ? ['expense', 'income'] : [flow];
@@ -125,7 +134,7 @@ export default function Activity() {
   );
   const totalOut = sections.reduce((a, s) => a + s.out, 0);
   const totalIn = sections.reduce((a, s) => a + s.in, 0);
-  const activeFilters = (periodKind !== 'month' ? 1 : 0) + (flow !== 'all' ? 1 : 0) + (kind !== 'all' ? 1 : 0) + categoryIds.length;
+  const activeFilters = (periodKind !== 'month' ? 1 : 0) + (flow !== 'all' ? 1 : 0) + (kind !== 'all' ? 1 : 0) + categoryIds.length + (groupId ? 1 : 0);
   const periodText =
     periodKind === 'month'
       ? `in ${formatMonth(shownMonth)}`
@@ -142,6 +151,7 @@ export default function Activity() {
     setFlow('all');
     setKind('all');
     setCategoryIds([]);
+    setGroupId(null);
   };
   // The arrows step through months, or day by day while one day is picked (never past today).
   const byDay = periodKind === 'pick' && single;
@@ -245,6 +255,7 @@ export default function Activity() {
         {/* Each chip shows what's filtered and opens the filter sheet; the card chip clears itself. */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: space(1), paddingHorizontal: space(2), paddingBottom: space(0.5) }}>
           {cardFilter ? <Chip compact icon="close" label={cardFilter.name} selected onPress={clearCard} /> : null}
+          {pickedGroup ? <Chip compact icon="close" label={pickedGroup.name} selected onPress={() => setGroupId(null)} /> : null}
           <Chip compact icon="chevron-down" label={flow === 'all' ? 'Everything' : FLOWS.find((x) => x.value === flow)!.label} selected={flow !== 'all'} onPress={() => setFilters(true)} />
           <Chip compact icon="chevron-down" label={kind === 'all' ? 'Paid with' : KINDS.find((k) => k.key === kind)!.label} selected={kind !== 'all'} onPress={() => setFilters(true)} />
           <Chip compact icon="chevron-down" label={catLabel} selected={categoryIds.length > 0} onPress={() => setFilters(true)} />
@@ -359,6 +370,30 @@ export default function Activity() {
             ))}
           </Row>
         </View>
+        {groupChoices.length ? (
+          <View style={{ gap: space(1) }}>
+            <Txt variant="small" tone="muted">
+              Trip or group
+            </Txt>
+            <Row gap={1} wrap>
+              {groupChoices.map((g) => (
+                <Chip
+                  key={g.id}
+                  compact
+                  icon={g.icon as IconName}
+                  label={g.name}
+                  selected={groupId === g.id}
+                  onPress={() => {
+                    const next = groupId === g.id ? null : g.id;
+                    setGroupId(next);
+                    // A trip's bookings fall in an earlier month: show all of it, not just this month.
+                    if (next && periodKind === 'month') setPeriodKind('all');
+                  }}
+                />
+              ))}
+            </Row>
+          </View>
+        ) : null}
         <View style={{ gap: space(1) }}>
           <Row style={{ justifyContent: 'space-between' }}>
             <Txt variant="small" tone="muted">

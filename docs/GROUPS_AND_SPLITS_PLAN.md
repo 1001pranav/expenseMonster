@@ -1,6 +1,6 @@
 # Groups, friends and shared spending: plan
 
-Status: **phase 0 built** (§7); phases 1–3 planned. Decisions taken 2026-12-19/20 (§8). Brief: "if we go on a trip, group all its expenses together; and think
+Status: **phases 0 and 1 built** (§7, §7a, §7b); phases 2–3 planned. Decisions taken 2026-12-19/20 (§8). Brief: "if we go on a trip, group all its expenses together; and think
 wider, like spending between friends that needs keeping a record of."
 
 What the app has today, and what is missing:
@@ -148,7 +148,7 @@ groups              -- new synced table
   startDate         TEXT null   -- YMD; null = no dates
   endDate           TEXT null   -- YMD; null = ongoing (flatmates)
   budget            INTEGER null  -- paise, for the household's share
-  people            TEXT null   -- JSON [id]: members and people usually in it, to prefill splits
+  people            TEXT null   -- (phase 2) JSON [id]: members and people usually in it, to prefill splits
   settledAt         TEXT null   -- YMD it was settled or finished: listed under "Past", no longer
                                 -- offered, never auto-assigned. Has no effect on budgets (§1.8)
   note              TEXT null
@@ -209,8 +209,10 @@ New domain functions (pure, tested):
 
 **Entry form (`TxnForm`).** Two additions, both collapsed until used:
 
-- **Group** chip under the category. The active group is preselected with a visible ✕. Changing the
-  date out of the group's dates removes it, and says so.
+- **Group** chip under the date. The active group is preselected with a visible ✕ and a line saying
+  why ("In Goa trip because it's during the trip"). Changing the date out of the trip removes it,
+  **only if it was put there automatically**; a trip picked by hand stays, since flights and hotels
+  are booked weeks before (built this way; see §7b).
 - **Split** row, replacing today's family-only "Split with": *Paid by* (You · family · people), *For*
   (chips: the group's people first, then family, then "+ Person"), mode *Equally · Amounts · Shares*.
   One line underneath shows the result: "Your share ₹1,000 · Rahul owes you ₹1,000 · Amit owes you
@@ -266,7 +268,7 @@ backup, file-sync and cloud round-trip test, as investments did.
 | Phase | Ships | Size | Visible change |
 |---|---|---|---|
 | **0. `costOf` everywhere** (**built**) | `parseShares`, `costOf` and `expenseParts` (`domain/transactions.ts`); every spending sum moved onto them: month, range and day totals, daily spend, budgets and category spend, Home's graphs, the widget, Insights' heat map, Activity's day headers, the assistant. `Transaction.shares` is an optional field with no column yet. `domain/__tests__/shares.test.ts` checks one shared entry against all of them. | M | None: no entry has shares yet. This is the point: the risky refactor lands alone. |
-| **1. Groups & travel** | `groups` table, `groupId`, group chip in the forms, active trip, group screen with budget and breakdowns, Finish, "Without groups" in Insights, Activity filter, assistant tool | M | Trips and projects |
+| **1. Groups & travel** (**built**) | `groups` table, `groupId`, group chip in the forms, active trip, group screen with budget and breakdowns, Finish, "Without groups" in Insights, Activity filter, assistant tool | M | Trips and projects |
 | **2. People and splits** | `people` table (private by default), `shares` column, `paidBy`, the Split row, person balances, repayment transfers, write-offs, repayments recognised from UPI, Settle up and Share summary on groups, People screen | L | Friends |
 | **3. Built on top** | Reimbursements (a person like "Office" with the whole share), flatmates (splits prefilled on a group's bills), `OneOff.personId` with a "link to a person" action on old dues | M | Claims, flatmates |
 | **Later** | Gift ledger view, itemised split from a scanned bill | S each | |
@@ -286,6 +288,38 @@ groups only label entries.
   have no shares). Rare; phase 2 decides whether a refund inherits the original entry's shares.
 - **Not reachable by the tests:** Insights' heat map and Activity's day header are in screen files.
   Both are a one-line `costOf` each.
+
+## 7b. Phase 1 notes
+
+- **Where it lives:** Hub › Money › Groups & travel (`/groups`), "A trip or group" in the add sheet,
+  and a banner on Home while a trip is on ("Goa trip · day 3 of 5 · ₹12,400 spent · what you log now
+  goes in it"). The banner is the answer to risk "Wrong group auto-assigned" (§10): nothing goes into
+  a trip without it showing somewhere.
+- **Automatic vs by hand** (`GroupPick` in `domain/groups.ts`): a new entry starts in the trip that's
+  on and *follows the date* until the chip is touched. Picked or removed by hand, it stays whatever
+  the date. Editing an existing entry never re-assigns it; an untouched entry keeps its `groupId`
+  even when that group is deleted, so undoing the delete brings the entry back into it.
+- **What joins a trip by itself** (`canJoinTrip`): spending and card refunds. Never bill, loan, card
+  or investment payments, nor money in to the bank: rent paid while away isn't the trip. The same
+  rule decides automatic entries, SMS and screenshot captures, and "Add N entries from these dates"
+  for a trip added afterwards. By hand anything can go in a group.
+- **Captures** dated during an open trip are put in it when they land in Review (`addCapture`), by
+  the day of the payment, not the day the SMS was read. Approving keeps it; the chip shows on the
+  capture.
+- **Quick Add** shows one chip only while a trip is on (on: "Goa trip ✕"; off: "Not in Goa trip +").
+  "More details" carries the choice to the full form (automatic, taken out, or picked).
+- **Insights' "Leave out trips and groups"** removes them from the spending views (month on month,
+  categories, the heat map). "What you kept" each month still counts everything: leaving a trip out
+  of the comparison isn't saving.
+- **Finished** (`settledAt`) only moves a group to the Finished list and stops it being offered or
+  assigned. It never changes how its entries count (decision 1).
+- **Deferred to phase 2:** the `people` column on groups (nothing to prefill until people exist),
+  settle up and Share summary on the group screen.
+- **Tests:** `domain/__tests__/groups.test.ts` (68), `data/__tests__/groups.test.ts`,
+  `services/__tests__/captureTrip.test.ts` (captures through the real SMS parser), the assistant's
+  `groups` tool and the Activity filter. The screens were also mounted once with React Native Testing
+  Library (list, detail, form, entry chip, Quick Add saving into a trip, Insights toggle, Home
+  banner, Activity filter); that harness isn't in the repo, since the suite runs on the node preset.
 
 ## 8. Decisions
 

@@ -65,7 +65,7 @@ export function findDuplicate(
   return likely ? { kind: 'likely', existing: likely, reason: 'Same amount within 10 minutes' } : null;
 }
 
-type Merged = Pick<Transaction, 'type' | 'method' | 'accountId' | 'cardId' | 'categoryId' | 'payee' | 'vpa' | 'linkType' | 'linkId' | 'flags'>;
+type Merged = Pick<Transaction, 'type' | 'method' | 'accountId' | 'cardId' | 'categoryId' | 'payee' | 'vpa' | 'linkType' | 'linkId' | 'flags'> & Partial<Pick<Transaction, 'groupId'>>;
 
 /**
  * Two SMS for one payment (same UPI reference / UTR) each know part of it. When the first is still
@@ -90,7 +90,8 @@ export function mergeDuplicate(existing: Transaction, candidate: Merged): Partia
     existing.accountId !== candidate.accountId
   ) {
     const from = existing.type === 'expense' ? existing.accountId : candidate.accountId;
-    return { type: 'transfer', categoryId: null, linkType: null, linkId: null, accountId: from, payee: null, flags: [...flags, 'self-transfer'].join(',') };
+    // Money moved between your own accounts isn't spending, so it leaves any trip the debit was put in.
+    return { type: 'transfer', categoryId: null, linkType: null, linkId: null, groupId: null, accountId: from, payee: null, flags: [...flags, 'self-transfer'].join(',') };
   }
   if (existing.type !== candidate.type) return null;
 

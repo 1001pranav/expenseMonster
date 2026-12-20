@@ -113,6 +113,7 @@ function snapshot(): FinanceSnapshot {
     goals: t.goals,
     summaries: summarizeHoldings(t.holdings, t.trades, t.transactions),
     members: t.members,
+    groups: t.groups,
   };
 }
 

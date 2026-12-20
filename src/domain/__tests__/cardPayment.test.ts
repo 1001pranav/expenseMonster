@@ -106,6 +106,12 @@ describe('folding the second SMS of one payment into the first', () => {
     expect(mergeDuplicate({ ...into, status: 'pending' }, out)).toMatchObject({ type: 'transfer', accountId: 'sbi' });
   });
 
+  it('a debit put in a trip leaves it once it turns out to be a transfer between your accounts', () => {
+    const out = txn({ status: 'pending', type: 'expense', accountId: 'sbi', groupId: 'goa', sourceRef: '512345678904' });
+    const into = txn({ type: 'income', accountId: 'hdfc', sourceRef: '512345678904' });
+    expect(mergeDuplicate(out, into)).toMatchObject({ type: 'transfer', groupId: null });
+  });
+
   it('a refund back to the same account is not a transfer', () => {
     const out = txn({ status: 'pending', type: 'expense', accountId: 'sbi' });
     expect(mergeDuplicate(out, txn({ type: 'income', accountId: 'sbi' }))).toBeNull();
