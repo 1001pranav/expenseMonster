@@ -5,7 +5,7 @@ import { diffDays, formatDay, isoToYMD, relativeDay, type YMD } from '@/domain/d
 import type { DueItem } from '@/domain/dues';
 import { isInvestment, isInvestmentSale } from '@/domain/investments';
 import { isFamilyTransfer } from '@/domain/settle';
-import { costOf, flagsOf } from '@/domain/transactions';
+import { flagsOf } from '@/domain/transactions';
 import type { Category, CreditCard, Transaction } from '@/domain/types';
 import { useToday } from '@/data/hooks';
 import { useStore } from '@/db/store';
@@ -167,24 +167,6 @@ export function DueRow({ d, today, onPay }: { d: DueItem; today: YMD; onPay: () 
       }
     />
   );
-}
-
-/** Group transactions by local day for the Activity list. */
-export function groupByDay(txns: Transaction[]) {
-  const groups: { date: YMD; items: Transaction[]; out: number; in: number }[] = [];
-  for (const t of txns) {
-    const d = isoToYMD(t.occurredAt);
-    let g = groups[groups.length - 1];
-    if (!g || g.date !== d) {
-      g = { date: d, items: [], out: 0, in: 0 };
-      groups.push(g);
-    }
-    g.items.push(t);
-    // Spent, as Home counts it: the household's share of an entry shared with others.
-    if (t.status === 'confirmed' && t.type === 'expense') g.out += costOf(t);
-    if (t.status === 'confirmed' && t.type === 'income') g.in += t.amount;
-  }
-  return groups;
 }
 
 /** Open the right "pay" flow for a due item. */

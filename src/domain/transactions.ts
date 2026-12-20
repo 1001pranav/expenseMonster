@@ -1,4 +1,4 @@
-import { addDays, isoToYMD, monthKey, type YMD } from './dates';
+import { addDays, daysInMonth, fromParts, isoToYMD, monthKey, parts, type YMD } from './dates';
 import type { Paise } from './money';
 import type { CategoryRule, Transaction } from './types';
 
@@ -49,7 +49,7 @@ export function parseShares(json: string | null | undefined, amount: Paise): Sha
     const v = JSON.parse(json);
     const parts: unknown = v?.parts;
     if (!Array.isArray(parts) || !parts.length) return null;
-    const ok = parts.every((p) => p && typeof p.who === 'string' && (p.kind === 'member' || p.kind === 'person') && Number.isInteger(p.amount) && p.amount >= 0);
+    const ok = parts.every((p) => p && typeof p.who === 'string' && p.who !== '' && (p.kind === 'member' || p.kind === 'person') && Number.isInteger(p.amount) && p.amount >= 0);
     if (!ok || parts.reduce((a: number, p: SharePart) => a + p.amount, 0) !== amount) return null;
     return { mode: SHARE_MODES.includes(v.mode) ? v.mode : 'exact', parts: parts as SharePart[] };
   } catch {
@@ -159,6 +159,43 @@ export function dailySpend(transactions: Transaction[], today: YMD, days: number
     const date = addDays(start, i);
     return { date, amount: map.get(date) ?? 0 };
   });
+}
+
+/** Spending on each day of `month` (the Insights heat map), first day first: expenses, household share, as dailySpend. */
+export function monthDailySpend(transactions: readonly Transaction[], month: string): { date: YMD; amount: Paise }[] {
+  const { y, m } = parts(`${month}-01`);
+  const days = Array.from({ length: daysInMonth(y, m) }, (_, i) => ({ date: fromParts(y, m, i + 1), amount: 0 }));
+  for (const t of transactions) {
+    if (!isLive(t) || t.type !== 'expense') continue;
+    const d = isoToYMD(t.occurredAt);
+    if (monthKey(d) === month) days[Number(d.slice(8)) - 1].amount += costOf(t);
+  }
+  return days;
+}
+
+export interface DayGroup {
+  date: YMD;
+  items: Transaction[];
+  /** Spent that day, as Home counts it: the household's share of an entry shared with others. */
+  out: Paise;
+  in: Paise;
+}
+
+/** Entries grouped by local day for the Activity list, in the order given (a new group whenever the day changes). */
+export function groupByDay(txns: readonly Transaction[]): DayGroup[] {
+  const groups: DayGroup[] = [];
+  for (const t of txns) {
+    const d = isoToYMD(t.occurredAt);
+    let g = groups[groups.length - 1];
+    if (!g || g.date !== d) {
+      g = { date: d, items: [], out: 0, in: 0 };
+      groups.push(g);
+    }
+    g.items.push(t);
+    if (t.status === 'confirmed' && t.type === 'expense') g.out += costOf(t);
+    if (t.status === 'confirmed' && t.type === 'income') g.in += t.amount;
+  }
+  return groups;
 }
 
 /** Totals for each of the last `count` months ending at `month` (oldest first). */
