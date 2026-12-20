@@ -599,7 +599,7 @@ export function TxnForm({
 
   // An entry opened to check it shows where it came from instead of a Save button; Save appears
   // once something is changed (spec §2.4). Everything editable goes into the signature.
-  const signature = JSON.stringify([type, amountStr, categoryId, method, cardId, accountId, date, payee, note, scope, payer, toMember, family, countsInBalance, splitWith, link]);
+  const signature = JSON.stringify([type, amountStr, categoryId, method, cardId, accountId, date, payee, note, scope, payer, toMember, family, countsInBalance, splitWith, link, groupPick.id]);
   const [openedAs] = useState(signature);
   const quiet = Boolean(existing && !pending && signature === openedAs);
   const provenance = existing

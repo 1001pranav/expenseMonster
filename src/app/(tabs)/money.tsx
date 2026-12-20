@@ -4,10 +4,12 @@ import { useMemo } from 'react';
 import { Pressable, View } from 'react-native';
 import { buildCardLedger } from '@/domain/creditCard';
 import { formatDay, relativeDay } from '@/domain/dates';
+import { groupLists, groupSummary } from '@/domain/groups';
 import { loanEmisPaid } from '@/domain/dues';
 import { loanProgress, scheduleFor } from '@/domain/emi';
 import { useHoldingSummaries, useTable, useToday } from '@/data/hooks';
 import { Button, IconCircle, List, ListRow, Money, Row, Section, Txt, useMoneyText, type IconName } from '@/ui/components/core';
+import { GroupRow } from '@/ui/components/GroupRow';
 import { GlassButton, HeroCard, HeroScreen, ON_HERO, ON_HERO_MUTED } from '@/ui/components/Screen';
 import { fonts, radius, shadow, space, useTheme } from '@/ui/theme';
 
@@ -28,6 +30,7 @@ export default function MoneyTab() {
   const goals = useTable('goals');
   const txns = useTable('transactions');
   const overrides = useTable('card_overrides');
+  const groups = useTable('groups');
 
   const worth = useMemo(() => {
     let value = 0;
@@ -64,6 +67,14 @@ export default function MoneyTab() {
         }),
     [loans, txns, today],
   );
+  // Groups & travel: trips on now, groups still going and trips to come; the finished ones are a tap away.
+  const groupRows = useMemo(() => {
+    const l = groupLists(groups, today);
+    const open = [...l.current, ...l.upcoming];
+    return { open, shown: open.slice(0, 3), finished: l.past.length };
+  }, [groups, today]);
+  const shownGroups = groupRows.shown;
+  const groupSpent = useMemo(() => new Map(groupRows.shown.map((g) => [g.id, groupSummary(g, txns)])), [groupRows, txns]);
   const borrowed = loanRows.filter((r) => r.loan.direction === 'borrowed');
   const loansLeft = borrowed.reduce((a, r) => a + r.p.outstanding, 0);
   const biggestLoan = [...borrowed].sort((a, b) => b.p.outstanding - a.p.outstanding)[0];
@@ -75,7 +86,7 @@ export default function MoneyTab() {
   return (
     <HeroScreen
       title="Money"
-      right={<GlassButton icon="add" label="Add a card, loan, account or investment" onPress={() => router.push('/add')} />}
+      right={<GlassButton icon="add" label="Add a card, loan, account, investment or trip" onPress={() => router.push('/add')} />}
       hero={
         <HeroCard onPress={() => router.push('/investments')} label="Investments" style={{ gap: 14 }}>
           <View style={{ gap: 2 }}>
@@ -103,6 +114,23 @@ export default function MoneyTab() {
         <Tile icon="receipt-outline" title="Tax saver" subtitle="Deductions this year" onPress={() => router.push('/tax')} />
         <Tile icon="shield-checkmark-outline" title="Risk check" subtitle="What could hurt" onPress={() => router.push('/risks')} />
       </View>
+
+      <Section title="Groups & travel" action={groupRows.open.length || groupRows.finished ? 'See all' : undefined} onAction={() => router.push('/groups')}>
+        {groupRows.open.length ? (
+          <List>
+            {shownGroups.map((g) => (
+              <GroupRow key={g.id} g={g} summary={groupSpent.get(g.id)} today={today} />
+            ))}
+            {groupRows.open.length > shownGroups.length ? <ListRow icon="ellipsis-horizontal" title={`${groupRows.open.length - shownGroups.length} more`} chevron onPress={() => router.push('/groups')} /> : null}
+          </List>
+        ) : groupRows.finished ? (
+          <List>
+            <ListRow icon="airplane-outline" title="Plan a trip" subtitle={`${groupRows.finished} finished · see what they cost`} chevron onPress={() => router.push('/groups')} />
+          </List>
+        ) : (
+          <Empty text="Add a trip with its dates and what you spend while it’s on is kept together, against a budget if you like. A group without dates works for flatmates or a renovation." action="Add a trip" onPress={() => router.push({ pathname: '/groups/new', params: { kind: 'trip' } })} />
+        )}
+      </Section>
 
       <Section title="Credit cards" action={cards.length ? 'Add' : undefined} onAction={() => router.push('/card/new')}>
         {cardRows.length ? (

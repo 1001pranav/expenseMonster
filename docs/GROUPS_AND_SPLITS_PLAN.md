@@ -221,7 +221,7 @@ New domain functions (pure, tested):
 **Quick Add.** Only the group chip (preselected when active). No split UI: Quick Add must stay one
 screen. A split is added by opening the entry.
 
-**Name** (decision 4): the section is **Groups & travel** (Hub, and the screen title). "New" asks
+**Name** (decision 4): the section is **Groups & travel** (the Money tab, and the screen title). "New" asks
 **A trip** (dates, a travel icon, put on new entries automatically during its dates) or **A group**
 (people, no dates: flatmates, an office lunch group, a project). It is one table: a trip is a group
 with dates. On an entry the chip shows the group's own name ("✈ Goa trip").
@@ -291,10 +291,14 @@ groups only label entries.
 
 ## 7b. Phase 1 notes
 
-- **Where it lives:** Hub › Money › Groups & travel (`/groups`), "A trip or group" in the add sheet,
+- **Where it lives:** a Groups & travel section on the Money tab (trips on now and coming up, "See
+  all" for `/groups`; moved from Hub, which is settings), "A trip or group" in the add sheet,
   and a banner on Home while a trip is on ("Goa trip · day 3 of 5 · ₹12,400 spent · what you log now
   goes in it"). The banner is the answer to risk "Wrong group auto-assigned" (§10): nothing goes into
   a trip without it showing somewhere.
+- **Taking an entry out of a trip:** open it, tap the trip chip (it shows ✕), Save; a capture: the
+  same before Approve. In Quick Add, tap "Goa trip ✕" before saving. The entry still counts in its
+  month and category budget either way; only the trip's page stops counting it.
 - **Automatic vs by hand** (`GroupPick` in `domain/groups.ts`): a new entry starts in the trip that's
   on and *follows the date* until the chip is touched. Picked or removed by hand, it stays whatever
   the date. Editing an existing entry never re-assigns it; an untouched entry keeps its `groupId`
