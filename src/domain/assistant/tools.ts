@@ -8,7 +8,7 @@ import { financialHealth } from '../health';
 import { formatINR, type Paise } from '../money';
 import type { HoldingSummary } from '../investments';
 import { planningTools } from './planningTools';
-import { comparableChange, isLive, monthTotals } from '../transactions';
+import { comparableChange, costOf, isLive, monthTotals } from '../transactions';
 import type { Budget, Category, Goal, Member } from '../types';
 
 /**
@@ -223,12 +223,13 @@ export function financeTools(snap: FinanceSnapshot, today: YMD): Record<string, 
         return {
           period: month ?? `${since} to ${monthKey(today)}`,
           match_count: hits.length,
-          total: money(hits.reduce((a, t) => a + (t.type === 'income' ? -t.amount : t.amount), 0)),
+          total: money(hits.reduce((a, t) => a + (t.type === 'income' ? -t.amount : costOf(t)), 0)),
           note: type ? undefined : 'total is spending minus income among matches',
           transactions: hits.slice(0, limit).map((t) => ({
             date: isoToYMD(t.occurredAt),
             type: t.type,
             amount: money(t.amount),
+            ...(t.type === 'expense' && costOf(t) !== t.amount ? { household_share: money(costOf(t)) } : {}),
             payee: clip(t.payee),
             category: nameOf(t.categoryId),
             note: clip(t.note),

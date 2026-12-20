@@ -2,7 +2,7 @@ import { OVERALL_BUDGET, spendInRange, type BudgetUsage } from './budget';
 import { shiftCycle, type Cycle } from './cycle';
 import { addDays, diffDays, formatDay, fullMonth, isoToYMD, monthKey, parts, type YMD } from './dates';
 import type { Paise } from './money';
-import { isLive, rangeTotals } from './transactions';
+import { costOf, isLive, rangeTotals } from './transactions';
 import type { Transaction } from './types';
 
 /**
@@ -13,7 +13,7 @@ import type { Transaction } from './types';
  * belongs to no category. Transfers and settlements never count.
  */
 function spendOf(t: Transaction): Paise {
-  if (t.type === 'expense') return t.amount;
+  if (t.type === 'expense') return costOf(t);
   if (t.type === 'income' && t.method === 'card') return -t.amount;
   return 0;
 }

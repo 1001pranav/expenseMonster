@@ -19,6 +19,76 @@ export function parseSplits(json: string | null): Split[] {
 
 export const isLive = (t: Transaction) => !t.deletedAt && t.status === 'confirmed';
 
+// ── the household's share: what spending counts ──────────────────────────────
+
+/** One person's part of an entry's cost (docs/GROUPS_AND_SPLITS_PLAN.md §3). */
+export interface SharePart {
+  /** A household member's id, or a person's: someone outside the household. */
+  who: string;
+  kind: 'member' | 'person';
+  amount: Paise;
+  /** In "shares" mode, how many: kept to reopen the form as entered. The maths reads `amount` only. */
+  weight?: number;
+}
+
+export interface Shares {
+  mode: 'equal' | 'exact' | 'shares';
+  parts: SharePart[];
+}
+
+const SHARE_MODES: Shares['mode'][] = ['equal', 'exact', 'shares'];
+
+/**
+ * An entry's shares, if they can be trusted: at least one part, each a whole number of paise, and
+ * together exactly the entry's amount. Anything else is null, and the whole amount counts as the
+ * household's: spending is never made smaller by a broken record.
+ */
+export function parseShares(json: string | null | undefined, amount: Paise): Shares | null {
+  if (!json) return null;
+  try {
+    const v = JSON.parse(json);
+    const parts: unknown = v?.parts;
+    if (!Array.isArray(parts) || !parts.length) return null;
+    const ok = parts.every((p) => p && typeof p.who === 'string' && (p.kind === 'member' || p.kind === 'person') && Number.isInteger(p.amount) && p.amount >= 0);
+    if (!ok || parts.reduce((a: number, p: SharePart) => a + p.amount, 0) !== amount) return null;
+    return { mode: SHARE_MODES.includes(v.mode) ? v.mode : 'exact', parts: parts as SharePart[] };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What an entry cost the household: the parts of its household members when it was shared with
+ * people outside it, else its whole amount. Spending, budgets and every graph count this; card
+ * statements, balances and duplicate checks keep the amount that actually moved.
+ */
+export function costOf(t: Pick<Transaction, 'amount' | 'shares'>): Paise {
+  const s = parseShares(t.shares, t.amount);
+  return s ? s.parts.reduce((a, p) => a + (p.kind === 'member' ? p.amount : 0), 0) : t.amount;
+}
+
+/**
+ * An expense's cost by category: its category splits (or its one category), scaled to the
+ * household's share and still exact to the paisa (largest remainder). What budgets, Insights and
+ * category graphs add up.
+ */
+export function expenseParts(t: Pick<Transaction, 'amount' | 'categoryId' | 'splits' | 'shares'>): Split[] {
+  const splits = parseSplits(t.splits);
+  const parts = splits.length ? splits : [{ categoryId: t.categoryId ?? 'uncategorised', amount: t.amount }];
+  const cost = costOf(t);
+  if (cost === t.amount || !t.amount) return parts;
+  const exact = parts.map((p) => (p.amount * cost) / t.amount);
+  const out = exact.map(Math.floor);
+  let left = Math.round(exact.reduce((a, x) => a + x, 0)) - out.reduce((a, x) => a + x, 0);
+  const byRemainder = exact.map((x, i) => ({ i, r: x - Math.floor(x) })).sort((a, b) => b.r - a.r || a.i - b.i);
+  for (const { i } of byRemainder) {
+    if (left <= 0) break;
+    out[i]++;
+    left--;
+  }
+  return parts.map((p, i) => ({ categoryId: p.categoryId, amount: out[i] }));
+}
+
 export interface MonthTotals {
   income: Paise;
   expense: Paise;
@@ -62,7 +132,8 @@ function totalsWhere(transactions: Transaction[], within: (day: YMD) => boolean)
     if (!isLive(t) || !within(isoToYMD(t.occurredAt))) continue;
     if (t.type === 'expense') {
       payments++;
-      expense += t.amount;
+      expense += costOf(t);
+      // What went on cards is what the cards were charged: the statement shows the whole amount.
       if (t.method === 'card') cardSpend += t.amount;
     } else if (t.type === 'income') {
       if (t.method === 'card') expense -= t.amount;
@@ -82,7 +153,7 @@ export function dailySpend(transactions: Transaction[], today: YMD, days: number
     if (!isLive(t) || t.type !== 'expense') continue;
     const d = isoToYMD(t.occurredAt);
     if (d < start || d > today) continue;
-    map.set(d, (map.get(d) ?? 0) + t.amount);
+    map.set(d, (map.get(d) ?? 0) + costOf(t));
   }
   return Array.from({ length: days }, (_, i) => {
     const date = addDays(start, i);

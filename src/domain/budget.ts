@@ -1,7 +1,7 @@
 import type { Cycle } from './cycle';
 import { isoToYMD, monthKey, type YMD } from './dates';
 import type { Paise } from './money';
-import { parseSplits } from './transactions';
+import { expenseParts } from './transactions';
 import type { Budget, Transaction } from './types';
 
 export interface BudgetUsage {
@@ -12,7 +12,10 @@ export interface BudgetUsage {
   level: 'ok' | 'warn' | 'over';
 }
 
-/** Spend per category for a month, honouring category splits. Card bill payments are transfers, so never counted. */
+/**
+ * Spend per category for a month, honouring category splits and counting the household's share of
+ * an entry shared with others (expenseParts). Card bill payments are transfers, so never counted.
+ */
 export function spendByCategory(transactions: Transaction[], month: string, uptoDay = 31): Map<string, Paise> {
   return spendWhere(transactions, (d) => monthKey(d) === month && Number(d.slice(8)) <= uptoDay);
 }
@@ -28,9 +31,7 @@ function spendWhere(transactions: Transaction[], within: (day: YMD) => boolean):
     if (t.deletedAt || t.status !== 'confirmed' || t.type !== 'expense') continue;
     const d = isoToYMD(t.occurredAt);
     if (!within(d)) continue;
-    const splits = parseSplits(t.splits);
-    const parts = splits.length ? splits : [{ categoryId: t.categoryId ?? 'uncategorised', amount: t.amount }];
-    for (const p of parts) out.set(p.categoryId, (out.get(p.categoryId) ?? 0) + p.amount);
+    for (const p of expenseParts(t)) out.set(p.categoryId, (out.get(p.categoryId) ?? 0) + p.amount);
   }
   return out;
 }

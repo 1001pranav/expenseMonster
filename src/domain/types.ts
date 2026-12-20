@@ -89,6 +89,12 @@ export interface Transaction extends BaseRow {
   splitWith: string | null;
   /** JSON array of {categoryId, amount} splits. */
   splits: string | null;
+  /**
+   * JSON Shares: who the cost was for, when it was shared with people outside the household
+   * (docs/GROUPS_AND_SPLITS_PLAN.md). Spending counts only the household's part (costOf). Not stored
+   * yet: the column comes with friends (phase 2), so until then it is always absent.
+   */
+  shares?: string | null;
   linkType: LinkType;
   linkId: string | null;
   source: TxnSource;

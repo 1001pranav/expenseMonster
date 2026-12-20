@@ -5,7 +5,7 @@ import { diffDays, formatDay, isoToYMD, relativeDay, type YMD } from '@/domain/d
 import type { DueItem } from '@/domain/dues';
 import { isInvestment, isInvestmentSale } from '@/domain/investments';
 import { isFamilyTransfer } from '@/domain/settle';
-import { flagsOf } from '@/domain/transactions';
+import { costOf, flagsOf } from '@/domain/transactions';
 import type { Category, CreditCard, Transaction } from '@/domain/types';
 import { useToday } from '@/data/hooks';
 import { useStore } from '@/db/store';
@@ -180,7 +180,8 @@ export function groupByDay(txns: Transaction[]) {
       groups.push(g);
     }
     g.items.push(t);
-    if (t.status === 'confirmed' && t.type === 'expense') g.out += t.amount;
+    // Spent, as Home counts it: the household's share of an entry shared with others.
+    if (t.status === 'confirmed' && t.type === 'expense') g.out += costOf(t);
     if (t.status === 'confirmed' && t.type === 'income') g.in += t.amount;
   }
   return groups;

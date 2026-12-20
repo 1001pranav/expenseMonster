@@ -8,7 +8,7 @@ import { loanEmisPaid } from '@/domain/dues';
 import { scheduleFor } from '@/domain/emi';
 import type { Paise } from '@/domain/money';
 import { financialHealth } from '@/domain/health';
-import { comparableChange, monthTotals, monthlySeries } from '@/domain/transactions';
+import { comparableChange, costOf, monthTotals, monthlySeries } from '@/domain/transactions';
 import { useCategoryMap, useConfirmed, usePayday, useTable, useToday } from '@/data/hooks';
 import { Bars, HeatCalendar, LineChart, RankedBars, type Slice } from '@/ui/components/charts';
 import { Card, IconButton, Money, Row, Txt, useMoneyText } from '@/ui/components/core';
@@ -84,7 +84,7 @@ export default function Insights() {
     for (const t of txns) {
       if (t.type !== 'expense') continue;
       const d = isoToYMD(t.occurredAt);
-      if (monthKey(d) === month) days[Number(d.slice(8)) - 1].amount += t.amount;
+      if (monthKey(d) === month) days[Number(d.slice(8)) - 1].amount += costOf(t);
     }
     return days;
   }, [txns, month]);
