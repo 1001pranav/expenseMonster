@@ -145,8 +145,8 @@ function stripFlag(flags: string | null, prefix: string) {
 /** Create a pending capture unless it's a duplicate of something already recorded. */
 export async function addCapture(draft: TxnDraft): Promise<{ row: Transaction | null; duplicate: boolean; duplicateOf: string | null }> {
   const blank = blankTxn({ ...draft, status: 'pending' });
-  // Paid during a trip: put in it, as an entry typed in then would be (shown on the capture, one tap to take out).
-  const base = draft.groupId === undefined ? { ...blank, groupId: captureGroup(blank, getState().tables.groups) } : blank;
+  // Paid during a trip that collects for this phone: put in it, as an entry typed in then would be (shown on the capture, one tap to take out).
+  const base = draft.groupId === undefined ? { ...blank, groupId: captureGroup(blank, getState().tables.groups, getState().identity.selfMemberId) } : blank;
   const dup = findDuplicate(base as Transaction, allTransactionsIncludingRejected());
   if (dup?.kind === 'exact') {
     const patch = mergeDuplicate(dup.existing, base);

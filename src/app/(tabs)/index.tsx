@@ -61,8 +61,9 @@ export default function Home() {
   const budgetTotal = useMemo(() => budgetLimit(cycleUsage(budgets, confirmed, cycle)), [budgets, confirmed, cycle]);
   const recent = useMemo(() => all.filter((t) => t.status !== 'rejected').slice(0, 3), [all]);
   const week = useMemo(() => weekSoFar(confirmed, today), [confirmed, today]);
-  // A trip on today: new entries go in it, so say so where they're made from.
-  const trip = useMemo(() => activeTrip(groups, today), [groups, today]);
+  // A trip on today that collects this phone's entries: they go in it, so say so where they're made from.
+  // A phone whose member isn't in the trip shows nothing: what's logged there stays out of it.
+  const trip = useMemo(() => activeTrip(groups, today, selfId), [groups, today, selfId]);
   const tripSpent = useMemo(() => (trip ? groupSummary(trip, all).spent : 0), [trip, all]);
   const reviewCount = pending.transactions.length + pending.bills.length;
   const fromSms = useMemo(() => pending.transactions.filter((t) => t.source === 'sms'), [pending.transactions]);

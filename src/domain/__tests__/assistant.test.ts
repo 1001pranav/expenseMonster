@@ -260,7 +260,7 @@ describe('financial health with hidden amounts', () => {
 });
 
 describe('groups tool: "how much did the Goa trip cost?"', () => {
-  const group = (over: Partial<Group>): Group => ({ ...base(), name: 'Goa trip', icon: 'airplane', startDate: '2026-09-10', endDate: '2026-09-14', budget: null, settledAt: null, note: null, ...over });
+  const group = (over: Partial<Group>): Group => ({ ...base(), name: 'Goa trip', icon: 'airplane', startDate: '2026-09-10', endDate: '2026-09-14', budget: null, settledAt: null, note: null, people: null, collect: 1, ...over });
   const food = category('cat_food', 'Food');
   const goa = group({ id: 'goa', budget: 40_000_00 });
   const flat = group({ id: 'flat', name: 'Flat 4B', icon: 'home', startDate: null, endDate: null });

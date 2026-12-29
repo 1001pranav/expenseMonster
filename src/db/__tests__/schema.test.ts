@@ -51,7 +51,7 @@ describe('schema migrations', () => {
   });
 
   it('only ever appends migrations', () => {
-    expect(MIGRATIONS).toHaveLength(20);
+    expect(MIGRATIONS).toHaveLength(21);
   });
 
   it('v20 creates groups and adds an entry’s group, never in the tables earlier migrations create', () => {
@@ -67,6 +67,21 @@ describe('schema migrations', () => {
     // The groups table is created with extra (v4+) and every column of its own.
     const create = MIGRATIONS[19].split('\n').find((l) => l.startsWith('CREATE TABLE IF NOT EXISTS "groups"'))!;
     for (const c of ['name', 'icon', 'startDate', 'endDate', 'budget', 'settledAt', 'note', 'extra']) expect(create).toContain(`"${c}"`);
+  });
+
+  it('v21 adds who’s in a group and whether it collects, never in the groups table v20 creates', () => {
+    expect(MIGRATIONS[20]).toContain('ALTER TABLE "groups" ADD COLUMN "people" TEXT;');
+    expect(MIGRATIONS[20]).toContain('ALTER TABLE "groups" ADD COLUMN "collect" INTEGER NOT NULL DEFAULT 1;');
+    // Fresh installs run v20 then v21: v20's table must not have them already, or v21 would add them twice.
+    const create = MIGRATIONS[19].split('\n').find((l) => l.startsWith('CREATE TABLE IF NOT EXISTS "groups"'))!;
+    expect(create).not.toContain('"people"');
+    expect(create).not.toContain('"collect"');
+    expect(columnsOf('groups')).toEqual(expect.arrayContaining(['people', 'collect']));
+  });
+
+  it('gives a group from an older phone the whole household and collecting on, as it behaved there', () => {
+    expect(defaultOf('groups', 'people')).toBeNull();
+    expect(defaultOf('groups', 'collect')).toBe(1);
   });
 
   it('syncs groups before the entries that point at them', () => {

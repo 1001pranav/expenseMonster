@@ -43,3 +43,28 @@ export async function setEntriesGroup(ids: readonly string[], groupId: string | 
   }
   return changed;
 }
+
+/**
+ * setEntriesGroup, with an undo that puts each entry back in the group it was in (another group, a
+ * deleted one, or none): moving entries from Goa to Coorg and undoing must not leave them in nothing.
+ * The undo leaves alone an entry changed again since.
+ */
+export async function moveEntries(ids: readonly string[], groupId: string | null): Promise<{ changed: number; undo: () => Promise<number> }> {
+  const before = new Map<string, string | null>();
+  for (const id of ids) {
+    const t = findById('transactions', id);
+    if (t && !t.deletedAt && t.groupId !== groupId) before.set(id, t.groupId);
+  }
+  const changed = await setEntriesGroup([...before.keys()], groupId);
+  const undo = async () => {
+    let n = 0;
+    for (const [id, was] of before) {
+      const t = findById('transactions', id);
+      if (!t || t.deletedAt || t.groupId !== groupId) continue;
+      await update('transactions', id, { groupId: was });
+      n++;
+    }
+    return n;
+  };
+  return { changed, undo };
+}

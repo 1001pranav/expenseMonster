@@ -171,12 +171,12 @@ export function TxnForm({
   const [date, setDate] = useState<YMD>(
     existing ? isoToYMD(existing.occurredAt) : today,
   );
-  // The trip or group (domain/groups.ts): a new entry starts in the trip that's on, and follows
+  // The trip or group (domain/groups.ts): a new entry starts in the trip collecting for this phone, and follows
   // the date until picked by hand. An entry being edited keeps its own; a deleted group shows as none.
   const [groupPick, setGroupPick] = useState<GroupPick>(() =>
     existing
       ? { id: groupOf(existing, groups)?.id ?? null, auto: false }
-      : startPick(groups, today, initialGroupId),
+      : startPick(groups, today, initialGroupId, selfId),
   );
   const [groupTouched, setGroupTouched] = useState(false);
   const [payee, setPayee] = useState(existing?.payee ?? "");
@@ -1546,7 +1546,7 @@ export function TxnForm({
         onChange={(d) => {
           setKeypad(false);
           setDate(d);
-          setGroupPick((p) => repick(p, groups, d));
+          setGroupPick((p) => repick(p, groups, d, selfId));
         }}
       />
 

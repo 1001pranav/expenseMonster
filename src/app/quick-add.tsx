@@ -13,7 +13,7 @@ import { lastPayment, predictCategory } from '@/domain/quickAdd';
 import type { Loan, PayMethod, TxnType } from '@/domain/types';
 import { deleteTransaction, saveTransaction } from '@/data/actions';
 import { CATEGORY_FOR } from '@/db/seed';
-import { useDues, useMembers, useSortedCategories, useTable, useToday } from '@/data/hooks';
+import { useDues, useMembers, useSelfId, useSortedCategories, useTable, useToday } from '@/data/hooks';
 import { Button, Txt, type IconName } from '@/ui/components/core';
 import { Sheet, toast } from '@/ui/components/feedback';
 import { ChipSelect } from '@/ui/components/forms';
@@ -59,6 +59,7 @@ export default function QuickAdd() {
   const accounts = useTable('accounts');
   const members = useMembers();
   const groups = useTable('groups');
+  const selfId = useSelfId();
   const liveCards = cards.filter((c) => !c.deletedAt);
 
   const [type, setType] = useState<Mode>('expense');
@@ -67,11 +68,11 @@ export default function QuickAdd() {
   const kind = type === 'income' ? 'income' : 'expense';
   const [raw, setRaw] = useState('');
   const [date, setDate] = useState<YMD>(today);
-  // Logged during a trip: in it (one tap to take out), as in the full form (domain/groups.ts).
-  const [groupPick, setGroupPick] = useState<GroupPick>(() => autoPick(groups, today));
+  // Logged during a trip that collects for this phone: in it (one tap to take out), as in the full form (domain/groups.ts).
+  const [groupPick, setGroupPick] = useState<GroupPick>(() => autoPick(groups, today, selfId));
   const pickDate = (d: YMD) => {
     setDate(d);
-    setGroupPick((p) => repick(p, groups, d));
+    setGroupPick((p) => repick(p, groups, d, selfId));
   };
   const [saving, setSaving] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -249,8 +250,9 @@ export default function QuickAdd() {
         : first && !raw
           ? 'Log the last thing you paid for'
           : 'Pick a category, or save without one';
-  // The chip shows the trip picked, else the one on for the date; nothing when there's no trip.
-  const trip = (groupPick.id ? groups.find((g) => g.id === groupPick.id && !g.deletedAt) : null) ?? activeTrip(groups, date);
+  // The chip shows the trip picked, else the one collecting for this phone on the date; nothing when
+  // there's none (a trip this phone's member isn't in is picked from the full form).
+  const trip = (groupPick.id ? groups.find((g) => g.id === groupPick.id && !g.deletedAt) : null) ?? activeTrip(groups, date, selfId);
   const inTrip = Boolean(trip) && pickedGroup(groupPick, { type, method: pay.method, linkType: loan ? 'loan' : null }) === trip?.id;
   const { track, chip: glassChip, key: glassKey, keyBorder, hairline, pillOn } = useGlass();
 

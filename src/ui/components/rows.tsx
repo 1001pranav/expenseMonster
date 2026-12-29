@@ -23,7 +23,8 @@ export function txnTitle(t: Transaction, cat?: Category, nameOf?: (memberId: str
   return t.payee || cat?.name || (t.type === 'income' ? 'Income' : 'Expense');
 }
 
-export function TxnRow({ t, cat, card, onPress }: { t: Transaction; cat?: Category; card?: CreditCard; onPress?: () => void }) {
+/** `selected`, while picking entries (Select): a check circle in place of the icon, and a tap picks instead of opening. */
+export function TxnRow({ t, cat, card, onPress, selected }: { t: Transaction; cat?: Category; card?: CreditCard; onPress?: () => void; selected?: boolean }) {
   const { colors } = useTheme();
   const today = useToday();
   const members = useStore((s) => s.tables.members);
@@ -38,6 +39,16 @@ export function TxnRow({ t, cat, card, onPress }: { t: Transaction; cat?: Catego
   return (
     <ListRow
       onPress={onPress ?? (() => router.push(`/txn/${t.id}`))}
+      checked={selected}
+      leading={
+        selected === undefined ? undefined : (
+          <View style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}>
+            <View style={{ width: 26, height: 26, borderRadius: 13, borderWidth: selected ? 0 : 2, borderColor: colors.textFaint, backgroundColor: selected ? colors.primary : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
+              {selected ? <Ionicons name="checkmark" size={17} color={colors.primaryText} /> : null}
+            </View>
+          </View>
+        )
+      }
       icon={icon}
       iconColor={color}
       iconHue={t.type === 'income' ? colors.income : t.type === 'expense' ? cat?.color : undefined}

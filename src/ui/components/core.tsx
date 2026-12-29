@@ -279,6 +279,7 @@ export function ListRow({
   iconHue,
   accessibilityActions,
   onAccessibilityAction,
+  checked,
 }: {
   icon?: IconName;
   iconColor?: string;
@@ -293,6 +294,8 @@ export function ListRow({
   /** Extra screen-reader actions on the row, such as Move up and Move down (Sortable.tsx). */
   accessibilityActions?: PressableProps['accessibilityActions'];
   onAccessibilityAction?: PressableProps['onAccessibilityAction'];
+  /** Set while picking rows (Select): the row reads as a checkbox. */
+  checked?: boolean;
 }) {
   const { colors } = useTheme();
   return (
@@ -302,7 +305,8 @@ export function ListRow({
       accessibilityActions={accessibilityActions}
       onAccessibilityAction={onAccessibilityAction}
       disabled={!onPress && !onLongPress}
-      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityRole={checked !== undefined ? 'checkbox' : onPress ? 'button' : undefined}
+      accessibilityState={checked !== undefined ? { checked } : undefined}
       style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfaceAlt }]}
     >
       {leading ?? (icon ? <IconCircle name={icon} color={iconColor} hue={iconHue} size={36} /> : null)}

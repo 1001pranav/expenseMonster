@@ -9,6 +9,8 @@ export interface SwipeAction {
   label: string;
   icon: IconName;
   color: string;
+  /** Text and icon on `color`; white unless the colour is light (the primary in dark mode). */
+  textColor?: string;
   onPress: () => void;
 }
 
@@ -31,8 +33,8 @@ export function SwipeRow({ children, left, right }: { children: ReactNode; left?
                 accessibilityLabel={a.label}
                 style={{ width: 84, backgroundColor: a.color, alignItems: 'center', justifyContent: 'center', gap: 4 }}
               >
-                <Ionicons name={a.icon} size={22} color="#fff" />
-                <Txt variant="caption" style={{ color: '#fff' }}>
+                <Ionicons name={a.icon} size={22} color={a.textColor ?? '#fff'} />
+                <Txt variant="caption" style={{ color: a.textColor ?? '#fff' }}>
                   {a.label}
                 </Txt>
               </Pressable>

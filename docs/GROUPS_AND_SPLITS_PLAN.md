@@ -148,7 +148,10 @@ groups              -- new synced table
   startDate         TEXT null   -- YMD; null = no dates
   endDate           TEXT null   -- YMD; null = ongoing (flatmates)
   budget            INTEGER null  -- paise, for the household's share
-  people            TEXT null   -- (phase 2) JSON [id]: members and people usually in it, to prefill splits
+  people            TEXT null   -- JSON [id]: who's in it. NULL = the whole household. Phase 1: members,
+                                -- deciding whose phones collect; phase 2 adds friends, to prefill splits
+  collect           INTEGER     -- 1 | 0, default 1: a group with dates puts new entries in it by itself
+                                -- (on the phones of the members in it). Off: picked by hand only
   settledAt         TEXT null   -- YMD it was settled or finished: listed under "Past", no longer
                                 -- offered, never auto-assigned. Has no effect on budgets (§1.8)
   note              TEXT null
@@ -221,10 +224,12 @@ New domain functions (pure, tested):
 **Quick Add.** Only the group chip (preselected when active). No split UI: Quick Add must stay one
 screen. A split is added by opening the entry.
 
-**Name** (decision 4): the section is **Groups & travel** (the Money tab, and the screen title). "New" asks
-**A trip** (dates, a travel icon, put on new entries automatically during its dates) or **A group**
-(people, no dates: flatmates, an office lunch group, a project). It is one table: a trip is a group
-with dates. On an entry the chip shows the group's own name ("✈ Goa trip").
+**Name** (decision 4): the section is **Groups & travel** (the Money tab, and the screen title). There
+is one form for both: name, icon (the plane among them), dates (optional, "Add dates" / "Remove
+dates"), **Collect entries on these dates** (only with dates), **Who's in it?** (household members,
+only while collecting and with more than one member), budget, note, Keep private. "Add a trip" opens
+it with the plane, dates and collecting on; "Add a group" with no dates. A trip is just a group with
+dates. On an entry the chip shows the group's own name ("✈ Goa trip").
 
 **Group screen** (from Groups & travel, and from any entry's group chip):
 
@@ -317,13 +322,45 @@ groups only label entries.
   of the comparison isn't saving.
 - **Finished** (`settledAt`) only moves a group to the Finished list and stops it being offered or
   assigned. It never changes how its entries count (decision 1).
-- **Deferred to phase 2:** the `people` column on groups (nothing to prefill until people exist),
-  settle up and Share summary on the group screen.
+- **Deferred to phase 2:** friends in `people` (to prefill splits), settle up and Share summary on
+  the group screen.
 - **Tests:** `domain/__tests__/groups.test.ts` (68), `data/__tests__/groups.test.ts`,
   `services/__tests__/captureTrip.test.ts` (captures through the real SMS parser), the assistant's
   `groups` tool and the Activity filter. The screens were also mounted once with React Native Testing
   Library (list, detail, form, entry chip, Quick Add saving into a trip, Insights toggle, Home
   banner, Activity filter); that harness isn't in the repo, since the suite runs on the node preset.
+
+## 7c. Phase 1b notes: one form, who's in it, collecting
+
+- **Why:** a trip and a group were one table but two forms, and "has dates" meant "collects". A
+  renovation with dates would swallow months of groceries; a work trip of Dad's would take the
+  family's spending at home. Migration v21 adds `people` and `collect` (§4). Existing groups get
+  NULL and 1, so nothing changes for them.
+- **Who collects** (`collectsFor`): dates, `collect` on, and this phone's member in `people` (NULL =
+  everyone). A phone not set up as a member yet goes by dates and the switch alone. The same rule
+  drives the Home banner, Quick Add's chip, the full form's automatic pick, captures in Review, and
+  "Add N entries from these dates", which offers only entries by members in it (entries with no
+  member are offered). Picking by hand still offers every open group, the trip on that day first
+  (`tripOn`), whether or not it collects for this phone.
+- **Defaults** (the open questions, decided this way unless changed): a phone whose member isn't in
+  the trip shows no Home banner and no Quick Add chip; "Who's in it?" lists every household member,
+  with the app or not; with one member there are no chips, only the switch. "Add a group" and
+  adding dates to a group that had none start with collecting off.
+- **The form's line under the switch** (`collectLine`) says whose phones collect and whose don't
+  ("New entries on your and Dad's phones during 18–22 Dec go in by themselves. Priya isn't in it, so
+  Priya's phone doesn't."). The group page shows the same line while it can still collect.
+- **Taking entries out:** on the group page, swipe an entry for **Take out** (not red: the entry
+  stays), or **Select** to pick several and "Take N entries out". In Activity, **Select** (the
+  check-circle button) picks entries, and **Add to group** puts them in an open group or takes them
+  out of theirs. Undo puts each entry back where it was, another group included (`moveEntries`).
+- **Older app versions** ignore `people` and `collect` (kept in `extra`) and collect by dates, as
+  they did. A family on mixed versions can see an old phone put entries in a trip the new phones
+  wouldn't. That stops once every phone is updated; nothing is lost either way.
+- **Tests:** v21 in `db/__tests__/schema.test.ts`; `people`/`collect` round-trip in
+  `services/__tests__/cloudSync.test.ts`; `peopleOf`, `peopleValue`, `collectsFor`, `tripOn`,
+  `collectLine` and the member-aware picks in `domain/__tests__/groups.test.ts`; `moveEntries` in
+  `data/__tests__/groups.test.ts`. The form, group page, Activity Select, and Home and Quick Add on
+  a phone in and not in the trip were mounted in the off-repo harness (34 checks).
 
 ## 8. Decisions
 

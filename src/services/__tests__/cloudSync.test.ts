@@ -510,6 +510,15 @@ describe('per-record cloud sync between two phones', () => {
     expect(b.aside().length).toBe(1);
   });
 
+  it('syncs who’s in a group and whether it collects', async () => {
+    const a = makePhone('A', key, 'ask');
+    const b = makePhone('B', key, 'ask');
+    const reno = (await a.raw('groups', { name: 'Home renovation', icon: 'construct', startDate: '2027-03-01', endDate: '2027-06-30', budget: null, settledAt: null, note: null, people: '["m-you","m-dad"]', collect: 0 })) as Row;
+    await a.sync();
+    expect(await b.sync()).toMatchObject({ received: 1, held: 0, unreadable: 0 });
+    expect(b.state().tables.groups).toEqual([expect.objectContaining({ id: reno.id, people: '["m-you","m-dad"]', collect: 0 })]);
+  });
+
   it('keeps other households out', async () => {
     const a = makePhone('A', key, 'ask');
     a.add({ amount: 100 });

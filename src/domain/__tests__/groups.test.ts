@@ -4,6 +4,8 @@ import {
   autoPick,
   canJoinTrip,
   captureGroup,
+  collectLine,
+  collectsFor,
   entriesToAdd,
   groupLists,
   groupOf,
@@ -13,12 +15,15 @@ import {
   groupSummary,
   isOpen,
   isTrip,
+  peopleOf,
+  peopleValue,
   pickedGroup,
   pickerGroups,
   repick,
   startPick,
   tripDates,
   tripDays,
+  tripOn,
   tripProgress,
   withoutGroups,
   type GroupDraft,
@@ -35,6 +40,8 @@ const group = (over: Partial<Group> = {}): Group => ({
   budget: null,
   settledAt: null,
   note: null,
+  people: null,
+  collect: 1,
   ...over,
 });
 const flat = (over: Partial<Group> = {}) => group({ name: 'Flat 4B', icon: 'home', startDate: null, endDate: null, ...over });
@@ -193,7 +200,7 @@ describe('dates and subtitles', () => {
 });
 
 describe('groupProblem', () => {
-  const ok: GroupDraft = { name: 'Goa trip', icon: 'airplane', startDate: '2026-12-20', endDate: '2026-12-24', budget: 40_000_00, note: null };
+  const ok: GroupDraft = { name: 'Goa trip', icon: 'airplane', startDate: '2026-12-20', endDate: '2026-12-24', budget: 40_000_00, note: null, people: null, collect: 1 };
 
   it('accepts a trip, a one-day trip, and a group without dates or budget', () => {
     expect(groupProblem(ok)).toBeNull();
@@ -204,9 +211,9 @@ describe('groupProblem', () => {
   it.each([
     [{ name: '' }, 'Give it a name'],
     [{ name: '   ' }, 'Give it a name'],
-    [{ endDate: null }, 'A trip needs both dates'],
-    [{ startDate: null }, 'A trip needs both dates'],
-    [{ endDate: '2026-12-19' }, 'The trip ends before it starts'],
+    [{ endDate: null }, 'It needs both dates, or none'],
+    [{ startDate: null }, 'It needs both dates, or none'],
+    [{ endDate: '2026-12-19' }, 'It ends before it starts'],
     [{ budget: 0 }, 'The budget must be more than zero'],
     [{ budget: -100 }, 'The budget must be more than zero'],
     [{ budget: 10.5 }, 'The budget must be more than zero'],
@@ -442,5 +449,139 @@ describe('tripProgress', () => {
     expect(tripProgress(g, '2026-12-25')).toBeNull();
     expect(tripProgress(flat(), '2026-12-22')).toBeNull();
     expect(tripProgress(group({ startDate: '2026-12-22', endDate: '2026-12-22' }), '2026-12-22')).toBe('day 1 of 1');
+  });
+});
+
+describe('who’s in a group (people)', () => {
+  it.each([
+    [null, null],
+    ['', null],
+    ['[]', null],
+    ['not json', null],
+    ['{"a":1}', null],
+    ['"m1"', null],
+    ['[1, null, ""]', null],
+    ['["m1","m2","m1"]', ['m1', 'm2']],
+    ['["m1", 5, "m2"]', ['m1', 'm2']],
+  ])('%p reads as %p', (people, expected) => {
+    expect(peopleOf({ people })).toEqual(expected);
+  });
+
+  it('stores the whole household as null, so members who join later are in it', () => {
+    expect(peopleValue(['m1', 'm2', 'm3'], ['m1', 'm2', 'm3'])).toBeNull();
+    expect(peopleValue(['m3', 'm1', 'm2', 'm1'], ['m1', 'm2', 'm3'])).toBeNull();
+    expect(peopleValue([], ['m1', 'm2'])).toBeNull();
+    expect(peopleValue(['m1'], [])).toBe('["m1"]');
+  });
+
+  it('stores some of the household as their ids, once each', () => {
+    expect(peopleValue(['m1', 'm3', 'm1'], ['m1', 'm2', 'm3'])).toBe('["m1","m3"]');
+    // Someone outside the household (a friend, later) is never "everyone".
+    expect(peopleValue(['m1', 'm2', 'f1'], ['m1', 'm2'])).toBe('["m1","m2","f1"]');
+  });
+});
+
+describe('collecting: whose new entries go in by themselves', () => {
+  const goa = group({ people: '["you","dad"]' });
+
+  it('only with dates and collecting on', () => {
+    expect(collectsFor(group(), 'you')).toBe(true);
+    expect(collectsFor(group({ collect: 0 }), 'you')).toBe(false);
+    expect(collectsFor(flat(), 'you')).toBe(false);
+    expect(collectsFor(flat({ collect: 1 }), 'you')).toBe(false);
+  });
+
+  it('for the phones of members in it; everyone when nobody was picked', () => {
+    expect(collectsFor(goa, 'you')).toBe(true);
+    expect(collectsFor(goa, 'dad')).toBe(true);
+    expect(collectsFor(goa, 'priya')).toBe(false);
+    expect(collectsFor(group({ people: null }), 'priya')).toBe(true);
+  });
+
+  it('a phone not set up as anyone yet goes by dates and the switch alone', () => {
+    expect(collectsFor(goa, '')).toBe(true);
+    expect(collectsFor(goa, null)).toBe(true);
+    expect(collectsFor(goa, undefined)).toBe(true);
+    expect(collectsFor(group({ collect: 0, people: '["you"]' }), '')).toBe(false);
+  });
+
+  it('activeTrip skips a trip that doesn’t collect for this phone; tripOn still finds it', () => {
+    const day = '2026-12-22';
+    expect(activeTrip([goa], day, 'priya')).toBeNull();
+    expect(activeTrip([goa], day, 'dad')?.id).toBe(goa.id);
+    expect(tripOn([goa], day)?.id).toBe(goa.id);
+    const reno = group({ name: 'Renovation', collect: 0 });
+    expect(activeTrip([reno], day, 'you')).toBeNull();
+    expect(tripOn([reno], day)?.id).toBe(reno.id);
+  });
+
+  it('a holiday still collects around a work trip inside it that this phone isn’t on', () => {
+    const holiday = group({ name: 'Holiday', startDate: '2026-12-18', endDate: '2026-12-28' });
+    const work = group({ name: 'Work trip', startDate: '2026-12-21', endDate: '2026-12-23', people: '["dad"]' });
+    expect(activeTrip([holiday, work], '2026-12-22', 'you')?.name).toBe('Holiday');
+    expect(activeTrip([holiday, work], '2026-12-22', 'dad')?.name).toBe('Work trip');
+  });
+
+  it('the chip and captures follow the same rule', () => {
+    const day = '2026-12-22';
+    expect(autoPick([goa], day, 'priya')).toEqual({ id: null, auto: true });
+    expect(autoPick([goa], day, 'you')).toEqual({ id: goa.id, auto: true });
+    expect(repick({ id: null, auto: true }, [goa], day, 'dad')).toEqual({ id: goa.id, auto: true });
+    expect(startPick([goa], day, undefined, 'priya')).toEqual({ id: null, auto: true });
+    // Picked by hand on Priya's phone (she paid the hotel from home): kept.
+    expect(startPick([goa], day, goa.id, 'priya')).toEqual({ id: goa.id, auto: false });
+    const paid = txn({ occurredAt: at('2026-12-22') });
+    expect(captureGroup(paid, [goa], 'priya')).toBeNull();
+    expect(captureGroup(paid, [goa], 'you')).toBe(goa.id);
+  });
+
+  it('picking by hand lists the trip on that day first, whether or not it collects for this phone', () => {
+    const later = group({ name: 'Later', startDate: '2027-01-10', endDate: '2027-01-12' });
+    expect(pickerGroups([later, goa], '2026-12-22').map((g) => g.name)).toEqual(['Goa trip', 'Later']);
+    // Overlapping: the work trip (Dad's only) is the more specific one on the 22nd, so it leads, even
+    // though the holiday was added later and is the one collecting for everyone else.
+    const work = group({ name: 'Work trip', startDate: '2026-12-21', endDate: '2026-12-23', people: '["dad"]', createdAt: '2026-11-01T00:00:00.000Z' });
+    const holiday = group({ name: 'Holiday', startDate: '2026-12-18', endDate: '2026-12-28', createdAt: '2026-12-01T00:00:00.000Z' });
+    expect(pickerGroups([holiday, work], '2026-12-22').map((g) => g.name)).toEqual(['Work trip', 'Holiday']);
+  });
+
+  it('entriesToAdd offers only what it would have collected', () => {
+    const inside = (memberId: string | null) => txn({ occurredAt: at('2026-12-21'), memberId });
+    const mine = inside('you');
+    const dads = inside('dad');
+    const priyas = inside('priya');
+    const nobodys = inside(null);
+    expect(entriesToAdd(goa, [mine, dads, priyas, nobodys], [goa]).map((t) => t.id)).toEqual([mine.id, dads.id, nobodys.id]);
+    expect(entriesToAdd(group({ collect: 0 }), [mine], [])).toEqual([]);
+  });
+});
+
+describe('collectLine: the sentence under the switch', () => {
+  const family = [
+    { id: 'dad', name: 'Dad' },
+    { id: 'you', name: 'Asha' },
+    { id: 'priya', name: 'Priya' },
+  ];
+  const line = (people: string[] | null, collect = true, members = family) => collectLine({ name: 'Goa trip', collect, people, during: '18–22 Dec' }, members, 'you');
+
+  it('off: nothing goes in by itself', () => {
+    expect(line(null, false)).toBe('Nothing goes in by itself. Pick Goa trip on an entry to add it.');
+    expect(collectLine({ name: '  ', collect: false, people: null, during: 'x' }, family, 'you')).toBe('Nothing goes in by itself. Pick it on an entry to add it.');
+  });
+
+  it('everyone, or a household of one', () => {
+    expect(line(null)).toBe('New entries on any family phone during 18–22 Dec go in by themselves. Bills, EMIs and transfers never do.');
+    expect(line(['you', 'dad', 'priya'])).toBe('New entries on any family phone during 18–22 Dec go in by themselves. Bills, EMIs and transfers never do.');
+    expect(line(null, true, [{ id: 'you', name: 'Asha' }])).toBe('New entries during 18–22 Dec go in by themselves. Bills, EMIs and transfers never do.');
+  });
+
+  it('some: whose phones do, whose don’t, with you first', () => {
+    expect(line(['dad', 'you'])).toBe('New entries on your and Dad’s phones during 18–22 Dec go in by themselves. Priya isn’t in it, so Priya’s phone doesn’t.');
+    expect(line(['dad', 'priya'])).toBe('New entries on Dad’s and Priya’s phones during 18–22 Dec go in by themselves. You aren’t in it, so your phone doesn’t.');
+    expect(line(['priya'])).toBe('New entries on Priya’s phone during 18–22 Dec go in by themselves. You and Dad aren’t in it, so those phones don’t.');
+  });
+
+  it('nobody from the family in it', () => {
+    expect(line(['friend'])).toBe('Nobody in your family is in it, so nothing goes in by itself.');
   });
 });

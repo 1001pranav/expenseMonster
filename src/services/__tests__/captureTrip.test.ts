@@ -31,7 +31,7 @@ import { captureText } from '../capture';
 /* eslint-enable import/first */
 
 const base = { createdAt: '2026-09-01T00:00:00Z', updatedAt: '', deletedAt: null, deviceId: 'me', scope: 'household' as const };
-const group = (over: Partial<Group>): Group => ({ ...base, id: 'goa', name: 'Goa', icon: 'airplane', startDate: '2026-10-10', endDate: '2026-10-14', budget: null, settledAt: null, note: null, ...over });
+const group = (over: Partial<Group>): Group => ({ ...base, id: 'goa', name: 'Goa', icon: 'airplane', startDate: '2026-10-10', endDate: '2026-10-14', budget: null, settledAt: null, note: null, people: null, collect: 1, ...over });
 
 function setup(groups: Group[]) {
   getState().setAll(

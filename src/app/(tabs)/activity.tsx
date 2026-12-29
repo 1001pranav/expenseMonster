@@ -9,6 +9,7 @@ import { groupLists } from '@/domain/groups';
 import { groupByDay } from '@/domain/transactions';
 import { deleteTransaction, restoreTransaction } from '@/data/actions';
 import { useCategoryMap, useTable, useToday } from '@/data/hooks';
+import { AddToGroupSheet } from '@/ui/components/AddToGroupSheet';
 import { Button, Chip, EmptyState, Row, Txt, useMoneyText, type IconName } from '@/ui/components/core';
 import { Sheet, toast } from '@/ui/components/feedback';
 import { Segmented, TextField } from '@/ui/components/forms';
@@ -18,7 +19,7 @@ import { GlassButton, HeroCard, HeroTabs, HeroTop, ON_HERO, ON_HERO_MUTED, TAB_B
 import { Ionicons } from '@expo/vector-icons';
 import { SwipeRow } from '@/ui/components/SwipeRow';
 import { useSmsRefresh } from '@/ui/hooks/useSmsRefresh';
-import { fonts, radius, space, useTheme } from '@/ui/theme';
+import { fonts, radius, shadow, space, useTheme } from '@/ui/theme';
 
 /** "pick": a day or a range picked on one calendar (domain/datePick.ts). */
 type PeriodKind = 'month' | 'pick' | 'last30' | 'all';
@@ -28,6 +29,8 @@ const PERIODS: { key: PeriodKind; label: string }[] = [
   { key: 'last30', label: 'Last 30 days' },
   { key: 'all', label: 'All time' },
 ];
+/** Room left at the end of the list for the Select bar. */
+const SELECT_BAR = 76;
 /** Categories shown before "Show all": the most used, plus any already picked. */
 const FEW_CATEGORIES = 12;
 const FLOWS: { value: Flow; label: string }[] = [
@@ -51,7 +54,7 @@ function toPeriod(kind: PeriodKind, month: string, from: YMD, to: YMD): Period {
 }
 
 export default function Activity() {
-  const { colors } = useTheme();
+  const { colors, dark } = useTheme();
   const money = useMoneyText();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ category?: string; card?: string; day?: string }>();
@@ -73,6 +76,10 @@ export default function Activity() {
   const [monthOffset, setMonthOffset] = useState(0);
   const [pick, setPick] = useState<DatePick>({ start: today, end: today });
   const [allCats, setAllCats] = useState(false);
+  // Select: a tap picks an entry instead of opening it, for putting several in a group at once.
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [groupSheet, setGroupSheet] = useState(false);
   const { from, to } = pickedRange(pick);
   const single = from === to;
   const shownMonth = monthKey(addMonths(today, -monthOffset));
@@ -132,6 +139,22 @@ export default function Activity() {
       })),
     [filtered],
   );
+  // Only what's on screen counts: picks hidden by a filter changed since are left alone.
+  const chosen = useMemo(() => {
+    const ids = new Set(picked);
+    return filtered.filter((t) => ids.has(t.id));
+  }, [filtered, picked]);
+  const allChosen = filtered.length > 0 && chosen.length === filtered.length;
+  // The picks are cleared when selecting starts, not when it stops, so the sheet keeps its title while it slides away.
+  const startSelecting = () => {
+    setPicked([]);
+    setSelecting(true);
+  };
+  const stopSelecting = () => {
+    setSelecting(false);
+    setGroupSheet(false);
+  };
+  const togglePick = (id: string) => setPicked((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
   const totalOut = sections.reduce((a, s) => a + s.out, 0);
   const totalIn = sections.reduce((a, s) => a + s.in, 0);
   const activeFilters = (periodKind !== 'month' ? 1 : 0) + (flow !== 'all' ? 1 : 0) + (kind !== 'all' ? 1 : 0) + categoryIds.length + (groupId ? 1 : 0);
@@ -190,10 +213,15 @@ export default function Activity() {
       <HeroTop
         title="Activity"
         right={
-          <>
-            <GlassButton icon="search" label="Search" onPress={() => setSearching(true)} />
-            <GlassButton icon="sparkles" text="Ask" label="Ask the assistant" onPress={() => router.push('/assistant')} />
-          </>
+          selecting ? (
+            <GlassButton text="Done" label="Stop selecting" onPress={stopSelecting} />
+          ) : (
+            <>
+              <GlassButton icon="search" label="Search" onPress={() => setSearching(true)} />
+              <GlassButton icon="checkmark-circle-outline" label="Select entries" onPress={startSelecting} />
+              <GlassButton icon="sparkles" text="Ask" label="Ask the assistant" onPress={() => router.push('/assistant')} />
+            </>
+          )
         }
         hero={
           <>
@@ -277,7 +305,7 @@ export default function Activity() {
         ListHeaderComponent={header}
         refreshControl={sms.onRefresh ? <RefreshControl refreshing={sms.refreshing} onRefresh={sms.onRefresh} tintColor="#FFFFFF" colors={[colors.primary]} progressViewOffset={insets.top} /> : undefined}
         initialNumToRender={20}
-        contentContainerStyle={{ flexGrow: 1, backgroundColor: colors.bg, paddingBottom: TAB_BAR_SPACE + insets.bottom }}
+        contentContainerStyle={{ flexGrow: 1, backgroundColor: colors.bg, paddingBottom: TAB_BAR_SPACE + insets.bottom + (selecting ? SELECT_BAR : 0) }}
         renderSectionHeader={({ section }) => (
           <Row gap={1.5} style={{ justifyContent: 'space-between', alignItems: 'baseline', paddingHorizontal: space(2) + 4, paddingTop: space(2.5), paddingBottom: space(1), backgroundColor: colors.bg }}>
             <Txt variant="h3" accessibilityRole="header" style={{ fontSize: 17, flexShrink: 1 }} numberOfLines={1}>
@@ -305,11 +333,15 @@ export default function Activity() {
               }}
             >
               {first ? null : <View style={{ height: 1, backgroundColor: colors.border, marginLeft: space(2) + 36 + space(1.5) }} />}
-              <SwipeRow right={[{ label: 'Delete', icon: 'trash', color: colors.expenseText, onPress: () => onDelete(item.id) }]}>
-                <View style={{ backgroundColor: colors.surface }}>
-                  <TxnRow t={item} cat={cats.get(item.categoryId ?? '')} card={cards.find((c) => c.id === item.cardId)} />
-                </View>
-              </SwipeRow>
+              {selecting ? (
+                <TxnRow t={item} cat={cats.get(item.categoryId ?? '')} card={cards.find((c) => c.id === item.cardId)} selected={picked.includes(item.id)} onPress={() => togglePick(item.id)} />
+              ) : (
+                <SwipeRow right={[{ label: 'Delete', icon: 'trash', color: colors.expenseText, onPress: () => onDelete(item.id) }]}>
+                  <View style={{ backgroundColor: colors.surface }}>
+                    <TxnRow t={item} cat={cats.get(item.categoryId ?? '')} card={cards.find((c) => c.id === item.cardId)} />
+                  </View>
+                </SwipeRow>
+              )}
             </View>
           );
         }}
@@ -323,6 +355,22 @@ export default function Activity() {
           />
         }
       />
+      {selecting ? (
+        // Floats above the tab bar while picking; the list gets room for it at the end.
+        <View
+          style={[
+            { position: 'absolute', left: space(2), right: space(2), bottom: Math.max(insets.bottom, 12) + 4 + 62 + space(1.5), flexDirection: 'row', alignItems: 'center', gap: space(1), padding: space(1), borderRadius: radius.pill, backgroundColor: colors.surface },
+            shadow(dark),
+          ]}
+        >
+          <Button title={allChosen ? 'Clear' : 'Select all'} variant="ghost" size="sm" onPress={() => setPicked(allChosen ? [] : filtered.map((t) => t.id))} />
+          <Txt variant="small" tone="muted" style={{ flex: 1, textAlign: 'center' }} numberOfLines={1}>
+            {chosen.length ? `${chosen.length} picked` : 'Tap entries to pick'}
+          </Txt>
+          <Button title="Add to group" icon="people-outline" size="sm" disabled={!chosen.length} onPress={() => setGroupSheet(true)} />
+        </View>
+      ) : null}
+      <AddToGroupSheet visible={groupSheet} onClose={() => setGroupSheet(false)} entries={chosen} onDone={stopSelecting} />
       <Sheet
         visible={filters}
         onClose={() => setFilters(false)}

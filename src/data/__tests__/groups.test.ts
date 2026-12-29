@@ -24,11 +24,11 @@ jest.mock('@/db/repo', () => {
 });
 
 /* eslint-disable import/first */
-import { deleteGroup, finishGroup, reopenGroup, restoreGroup, saveGroup, setEntriesGroup } from '../groups';
+import { deleteGroup, finishGroup, moveEntries, reopenGroup, restoreGroup, saveGroup, setEntriesGroup } from '../groups';
 /* eslint-enable import/first */
 
 const tables = () => getState().tables;
-const trip = { name: '  Goa trip ', icon: 'airplane', startDate: '2026-12-20', endDate: '2026-12-24', budget: 40_000_00, note: '  ', scope: 'household' as const };
+const trip = { name: '  Goa trip ', icon: 'airplane', startDate: '2026-12-20', endDate: '2026-12-24', budget: 40_000_00, note: '  ', people: null, collect: 1 as const, scope: 'household' as const };
 /** An entry already saved, as the store holds it. */
 const saved = (over: Parameters<typeof txn>[0]) => {
   const t = txn(over);
@@ -51,8 +51,8 @@ describe('saving a group', () => {
 
   it('refuses what it cannot save, and saves nothing', async () => {
     await expect(saveGroup({ ...trip, name: ' ' })).rejects.toThrow('Give it a name');
-    await expect(saveGroup({ ...trip, endDate: '2026-12-01' })).rejects.toThrow('The trip ends before it starts');
-    await expect(saveGroup({ ...trip, endDate: null })).rejects.toThrow('A trip needs both dates');
+    await expect(saveGroup({ ...trip, endDate: '2026-12-01' })).rejects.toThrow('It ends before it starts');
+    await expect(saveGroup({ ...trip, endDate: null })).rejects.toThrow('It needs both dates, or none');
     await expect(saveGroup({ ...trip, budget: 0 })).rejects.toThrow('The budget must be more than zero');
     expect(tables().groups).toHaveLength(0);
   });
@@ -122,5 +122,50 @@ describe('putting entries in a group', () => {
     const a = saved({ amount: 777_00 });
     await setEntriesGroup([a.id], g.id);
     expect(tables().transactions[0]).toMatchObject({ amount: 777_00, groupId: g.id });
+  });
+});
+
+describe('moveEntries', () => {
+  const groupOfEntry = (id: string) => tables().transactions.find((t) => t.id === id)?.groupId;
+
+  it('undo puts each entry back where it was: another group, a deleted one, or none', async () => {
+    const goa = await saveGroup(trip);
+    const coorg = await saveGroup({ ...trip, name: 'Coorg' });
+    const old = await saveGroup({ ...trip, name: 'Old' });
+    await deleteGroup(old.id);
+    const fromGoa = saved({ groupId: goa.id });
+    const fromOld = saved({ groupId: old.id });
+    const loose = saved({});
+    const already = saved({ groupId: coorg.id });
+    const move = await moveEntries([fromGoa.id, fromOld.id, loose.id, already.id, 'missing'], coorg.id);
+    expect(move.changed).toBe(3);
+    expect([fromGoa, fromOld, loose, already].map((t) => groupOfEntry(t.id))).toEqual([coorg.id, coorg.id, coorg.id, coorg.id]);
+    expect(await move.undo()).toBe(3);
+    expect([fromGoa, fromOld, loose, already].map((t) => groupOfEntry(t.id))).toEqual([goa.id, old.id, null, coorg.id]);
+  });
+
+  it('taking out and undoing puts them back in the group', async () => {
+    const goa = await saveGroup(trip);
+    const a = saved({ groupId: goa.id });
+    const move = await moveEntries([a.id], null);
+    expect(groupOfEntry(a.id)).toBeNull();
+    await move.undo();
+    expect(groupOfEntry(a.id)).toBe(goa.id);
+  });
+
+  it('undo leaves an entry that was changed again since', async () => {
+    const goa = await saveGroup(trip);
+    const coorg = await saveGroup({ ...trip, name: 'Coorg' });
+    const a = saved({});
+    const move = await moveEntries([a.id], goa.id);
+    await setEntriesGroup([a.id], coorg.id);
+    expect(await move.undo()).toBe(0);
+    expect(groupOfEntry(a.id)).toBe(coorg.id);
+  });
+
+  it('refuses a group that does not exist, changing nothing', async () => {
+    const a = saved({});
+    await expect(moveEntries([a.id], 'nope')).rejects.toThrow('That group no longer exists');
+    expect(groupOfEntry(a.id)).toBeNull();
   });
 });

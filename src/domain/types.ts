@@ -448,6 +448,13 @@ export interface Group extends BaseRow {
   /** YMD it was finished: listed under Past, no longer offered or put on entries. */
   settledAt: YMD | null;
   note: string | null;
+  /**
+   * Who's in it: JSON array of member ids, read through peopleOf(). null = the whole household, which
+   * is also what groups from before this column mean, and includes members who join later.
+   */
+  people: string | null;
+  /** With dates: 1 = new entries on the phones of members in it go in by themselves; 0 = only by hand. */
+  collect: 0 | 1;
 }
 
 /** A phone in the household. Each phone publishes its own (id = its deviceId). */

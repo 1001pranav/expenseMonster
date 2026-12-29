@@ -162,7 +162,7 @@ export const TABLES: Record<TableName, Record<string, string>> = {
   holdings: { assetClass: TN, form: T, fundType: T, name: TN, symbol: T, unit: TN, purity: T, memberId: T, priceNow: I, priceAsOf: T, priceSource: T, faceValue: I, couponRate: R, maturityDate: T, closed: IN0, note: T, goalId: T, goalShares: T },
   one_offs: { kind: TN, name: TN, person: T, amount: IN0, dueDate: TN, remindDays: 'INTEGER NOT NULL DEFAULT 1', categoryId: T, upiId: T, note: T, closed: IN0, startTxnId: T },
   trades: { holdingId: TN, side: TN, tradeDate: TN, amount: IN0, amountUnknown: IN0, quantity: I, unitPrice: I, charges: IN0, taxes: IN0, refRate: I, refSource: T, txnId: T },
-  groups: { name: TN, icon: TN, startDate: T, endDate: T, budget: I, settledAt: T, note: T },
+  groups: { name: TN, icon: TN, startDate: T, endDate: T, budget: I, settledAt: T, note: T, people: T, collect: 'INTEGER NOT NULL DEFAULT 1' },
 };
 
 /** Tables created after v1, by the migration that created them (older migrations must skip them). */
@@ -178,6 +178,7 @@ const ADDED_IN: Partial<Record<TableName, Record<string, number>>> = {
   categories: { hidden: 16 },
   goals: { remindDay: 18 },
   transactions: { groupId: 20 },
+  groups: { people: 21, collect: 21 },
 };
 const EXTRA_ADDED_IN = 4;
 const tablesAt = (version: number) => (Object.keys(TABLES) as TableName[]).filter((t) => (CREATED_IN[t] ?? 1) <= version);
@@ -294,4 +295,8 @@ export const MIGRATIONS: string[] = [
   // v20: groups and trips (domain/groups.ts), and which one an entry belongs to. Existing entries get NULL
   // (none). Older app versions keep groups in held_records and groupId in `extra` (domain/sync/forward.ts).
   [createTable('groups', 20), 'ALTER TABLE "transactions" ADD COLUMN "groupId" TEXT;', 'CREATE INDEX IF NOT EXISTS txn_group ON transactions(groupId);'].join('\n'),
+  // v21: who's in a group (people: JSON member ids; NULL = the whole household) and whether a group with dates
+  // collects new entries by itself (collect). Existing groups get NULL and 1, so they behave as before. Older
+  // app versions keep both in `extra` and collect by dates alone, as they did.
+  ['ALTER TABLE "groups" ADD COLUMN "people" TEXT;', 'ALTER TABLE "groups" ADD COLUMN "collect" INTEGER NOT NULL DEFAULT 1;'].join('\n'),
 ];
